@@ -1,5 +1,7 @@
 # 下载统计与官方源码 ZIP
 
+> 上游基线历史文档（OpenTake Standard 1.1.x）。仅作来源追溯，不适用于 RUOK 的构建、更新与支持范围；现行说明见 [README](README.md) 与 [RUOK-PROVENANCE.md](RUOK-PROVENANCE.md)。
+
 **[官方下载源码 ZIP](https://github.com/saf1102/opentake-standard/releases/latest/download/OpenTake-Standard-source.zip)** · [SHA-256](https://github.com/saf1102/opentake-standard/releases/latest/download/OpenTake-Standard-source.zip.sha256) · [每日统计](https://github.com/saf1102/opentake-standard/tree/repository-stats) · [工作流状态](https://github.com/saf1102/opentake-standard/actions/workflows/repository-stats.yml)
 
 OpenTake Standard 不向我们上传安装、启动或使用遥测。维护工具只读取 GitHub 仓库聚合指标，不进入 App 或安装脚本。**下载次数不是人数、安装成功数或活跃用户数。**

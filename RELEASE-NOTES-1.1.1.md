@@ -1,5 +1,7 @@
 # OpenTake Standard 1.1.1 更新
 
+> 上游基线历史文档（OpenTake Standard 1.1.x）。仅作来源追溯，不适用于 RUOK 的构建、更新与支持范围；现行说明见 [README](README.md) 与 [RUOK-PROVENANCE.md](RUOK-PROVENANCE.md)。
+
 本次修复智能体接入和中转站连接问题，构建号为 2026110601。
 
 - DeepSeek Harness（`dsh`）现在可以用来出片，它里面配置的千问等其他模型也能用。这是新支持的接法，遇到问题请反馈。

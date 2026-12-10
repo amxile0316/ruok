@@ -1,5 +1,7 @@
 # OpenTake Standard 1.1.2 更新
 
+> 上游基线历史文档（OpenTake Standard 1.1.x）。仅作来源追溯，不适用于 RUOK 的构建、更新与支持范围；现行说明见 [README](README.md) 与 [RUOK-PROVENANCE.md](RUOK-PROVENANCE.md)。
+
 本次开放「不用风格」并修复 Windows 上素材拖不进去，构建号为 2026110901。
 
 - 新增「不用风格，直接开始」：新建通用剪辑时可以不套风格，用一段话说清要做什么，再放视频、图片和音乐，画面、字体、配色、节奏都按你的话来定。Mac 和 Windows 都有。

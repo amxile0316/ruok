@@ -1,5 +1,7 @@
 # OpenTake Standard 1.1.0 更新
 
+> 上游基线历史文档（OpenTake Standard 1.1.x）。仅作来源追溯，不适用于 RUOK 的构建、更新与支持范围；现行说明见 [README](README.md) 与 [RUOK-PROVENANCE.md](RUOK-PROVENANCE.md)。
+
 本次修复智能体接入的三个问题，应用版本仍为 1.1.0，构建号为 2026110401。
 
 - Windows 能识别通过 npm 安装的 `.cmd`、`.bat` 智能体程序；支持手动选择其他目录中的程序，修复含空格、中文等路径的启动处理。

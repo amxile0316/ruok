@@ -1,5 +1,7 @@
 # OpenTake Standard 1.1.0 双平台发布交接
 
+> 上游基线历史文档（OpenTake Standard 1.1.x）。仅作来源追溯，不适用于 RUOK 的构建、更新与支持范围；现行说明见 [README](README.md) 与 [RUOK-PROVENANCE.md](RUOK-PROVENANCE.md)。
+
 交接对象：`saf1102/opentake-standard` 维护负责人。评估日期：2026-11-03。目标是在原仓库以同一份已合并源码发布 macOS Apple 芯片 / Intel DMG 与 Windows x64 EXE；本轮暂不配置公开签名证书或苹果公证。
 
 ## 结论与上线边界

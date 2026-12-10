@@ -154,13 +154,13 @@ JSON、Markdown、二进制资源等无法安全插入注释的文件，以本�
 4. ~~首页旧 T 动图~~：已删除 22 个上游 `public/home/*-loop.mp4`/`*-poster.jpg`，首页改为问号图标占位；`studio-faders.*` 已重制。
 5. 重新打包后需要重新生成并复核 `THIRD-PARTY-LICENSES.json`、`NOTICE`、`licenses/npm/**` 与安装包内 notices；图标本身已不依赖旧素材，但 notices 需随新包更新。
 6. `package-lock.json` 顶层 name 已同步为 `ruok`；发布前仍需跑一次安装包签名/公证。
-7. 测试与快照仍按旧名称断言：`desktop/policy.test.cjs`、`distribution.test.cjs`、`mac-update-manifest.test.cjs`、`update-engine.test.cjs`、`client-update.test.cjs`、`sign-local-app.test.cjs`、`sandbox-read-access.test.ps1`、`server/standard-upgrade.test.ts`、`standard-pro-notice-ui.test.ts`、`standard-update-http.test.ts`、`standard-windows-update*.test.ts`、`standard-client-update.test.ts`。
-8. `.github/workflows/*.yml` 与 `scripts/prepare-*-release.mjs` / `publish-*.mjs` 仍指向作者仓库与旧产物名；发布前必须改写。
+7. ~~测试与快照仍按旧名称断言~~：2026-12-10 复查，上述用例已不按旧名断言。桌面 19 个测试文件中 16 个在本机通过，3 个（creation-tools、recording-ui、service）因未安装 `node_modules` 未跑通；`scripts/prepare-source-release.test.mjs` 有 2 项需要本机 `unzip`。待 CI 全量跑通后再确认全绿。
+8. ~~`.github/workflows/*.yml` 与 `scripts/prepare-*-release.mjs` / `publish-*.mjs` 仍指向作者仓库与旧产物名~~：2026-12-10 已改为本仓库与 RUOK 产物名，见第 7 节。
 9. 自动更新源为空：需要自建 `upgrade.json` endpoint、签名、回执校验与发布流程后再启用。
 10. 上游 Pro 模块只删除了入口，没有等价自研实现；需要时按模块补齐。
 11. 内部 `opentake-*` 事件名、storage key、`OPENTAKE_*` 环境变量保留以降低兼容风险，未做全量重命名。
-12. 官方截图 `screenshots/*.png` 仍是上游界面，需重新截图或标注为上游示意。
-13. 上游文档 `AGENTS.md`、`WINDOWS-RELEASE.md`、`WINDOWS-INSTALLER.md`、`RELEASE-NOTES-*.md`、`DOWNLOAD-STATS.md`、`BUILD-MACOS.md` 仍保留旧名/作者下载说明，发布前需改写或标注为上游资料。
+12. 官方截图 `screenshots/*.png` 仍是上游界面：README 已标注为基线截图，正式发布前需重新截图。
+13. ~~上游文档 `AGENTS.md`、`WINDOWS-RELEASE.md`、`WINDOWS-INSTALLER.md`、`RELEASE-NOTES-*.md`、`DOWNLOAD-STATS.md`、`BUILD-MACOS.md` 仍保留旧名/作者下载说明~~：README 与 AGENTS.md 已改写为 Windows 独立仓库说明；其余文件已加注为上游基线历史资料，仅作来源追溯。
 
 ## 5. 许可与商标声明
 
@@ -191,3 +191,11 @@ RUOK 是 OpenTake Standard 的修改版本，按 AGPL-3.0-only 分发。原始�
 - 仅支持 SDR 导出（Chrome sRGB 帧 → BT.709）；HDR 输入不支持。
 - 编码器回退到 `libopenh264` 时质量略低于上游 `libx264 -crf 15`，码率固定 16 Mbps；如需更高质量可设置 `ADU_VIDEO_ENCODER=libx264`（需自带含 libx264 的 FFmpeg）。
 - `vendor/adu/template` 是骨架工程，直接渲染需经 `--optional-data` 放过缺失的可选场景模块（`talkmap.js`/`face.js`/`subs.js`/`wall.js`，由 `pipeline.py build` 生成）；完整工程应由 `pipeline.py build` 从 packs 构建。
+
+## 7. 2026-12-10 断链记录
+
+- **发布身份收敛**：`desktop/release-contract.cjs` 新增 `PACKAGE_NAME`、`SOURCE_ZIP_NAME`、`SOURCE_ARCHIVE_PREFIX`、`RELEASE_TITLE`。`scripts/prepare-source-release.mjs`、`publish-source-release.mjs`、`prepare-desktop-release.mjs`、`repository-stats.mjs` 改为从该常量取值，不再硬编码上游仓库、上游包名、`OpenTake-Standard-source.zip` 与 `opentake-standard/` 归档前缀。
+- **工作流**：`desktop-release.yml`、`mac-intel-release.yml`、`repository-stats.yml` 的触发条件改为 `amxile0316/ruok`；源码包解压路径、草稿标题与 Intel 产物路径改为 RUOK。
+- **版本字段**：`desktop/windows-version.json` 增加 `appVersion`，`upstreamVersion` 恢复为与 `upstreamCommit` 一致的 1.1.0；`desktop/windows-source.cjs` 与 `desktop-release.yml` 改用 `appVersion` 校验应用版本。
+- **验证**：端到端生成 `RUOK-source.zip`（归档前缀 `ruok/`，更新地址指向本仓库）。scripts 测试 6 个文件全绿，`prepare-source-release` 2 项因本机缺 `unzip` 未执行；desktop 测试 16/19 文件通过，3 个失败均为缺 `node_modules`。
+- **文档**：README 与 AGENTS.md 改写为 Windows x64 独立仓库说明；1.1.x 上游发布说明、交接文档与 `BUILD-MACOS.md` 加注为基线历史资料。SDK 构建、签名与更新服务不在本次范围内。

@@ -1,5 +1,7 @@
 # macOS 1.1.0 安装包构建
 
+> 上游 macOS 构建文档。RUOK 当前只维护 Windows x64，本文件保留作来源追溯，不作为可交付平台。
+
 构建支持 macOS Apple 芯片和 Intel x64；Intel 实际验收范围见 README。FFmpeg/ffprobe、Python + numpy、智能体 CLI 和官方 OpenScreen 的准备方式仍按 README；DMG 包含 Standard App，没有新增 Mac 离线运行库。公开签名与公证暂不配置，保留原本的本机临时签名和严格验签。
 
 推荐合并后运行 .github/workflows/desktop-release.yml，从同一官方 main SHA 出 Apple 芯片、Intel 和 Windows 安装包。以下适用于官方仓库的干净 checkout：

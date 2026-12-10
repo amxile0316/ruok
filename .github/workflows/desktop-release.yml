@@ -35,7 +35,7 @@ jobs:
           execFileSync('git',['merge-base','--is-ancestor',commit,'refs/remotes/origin/main']);
           const pkg=JSON.parse(fs.readFileSync('package.json','utf8'));
           const metadata=JSON.parse(fs.readFileSync('desktop/windows-version.json','utf8'));
-          if(metadata.repository!==release.REPOSITORY||metadata.upstreamVersion!==pkg.version)throw Error('Release identity differs');
+          if(metadata.repository!==release.REPOSITORY||metadata.appVersion!==pkg.version)throw Error('Release identity differs');
           const tag=release.desktopTag(pkg.version,metadata.windowsBuild);
           const existing=execFileSync('git',['tag','--list',tag],{encoding:'utf8'}).trim();
           if(existing)throw Error('Release tag already exists; increment the build instead of replacing it');

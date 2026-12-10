@@ -1,5 +1,7 @@
 # OpenTake Standard Windows 安装包
 
+> 基线版本文档。安装器组成与参数可作参考；发布、签名与更新流程以本仓库 `scripts/` 和 `.github/workflows/desktop-release.yml` 为准，功能说明见 [README](README.md)。
+
 `OpenTake-Standard-Setup-1.1.0-x64.exe` 是完整离线的当前用户安装器。应用、窗口和开始菜单名称均为 OpenTake Standard，版本在“帮助 → 关于 OpenTake Standard”及系统设置的“关于与诊断”中显示。
 
 进入安装向导后选择目录，安装结束保留完成页，可勾选运行。包内提供 OpenScreen、FFmpeg/ffprobe、Python 科学计算依赖、Chromium Headless Shell 和 Codex CLI，自动从安装目录定位，不修改系统 PATH。

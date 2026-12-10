@@ -1,5 +1,7 @@
 # OpenTake Standard 1.1.3 更新
 
+> 上游基线历史文档（OpenTake Standard 1.1.x）。仅作来源追溯，不适用于 RUOK 的构建、更新与支持范围；现行说明见 [README](README.md) 与 [RUOK-PROVENANCE.md](RUOK-PROVENANCE.md)。
+
 本次修好软件内更新，构建号为 2026111001。
 
 - **用安装包装的 Mac 用户**：这一次请到 [官方下载页面](https://github.com/saf1102/opentake-standard/releases/latest) 下载 1.1.3 安装包，打开后把 OpenTake Standard 拖到「应用程序」替换旧版。以前版本的「现在更新」按钮在安装包版上出不来，从 1.1.3 开始就能在软件里一键更新。
