@@ -13,12 +13,10 @@ import { GeneralHomeCard } from '@/general/GeneralLibraryCards'
 import { mediaUrl } from '@/studio/api'
 import type { EditProject } from '@/types'
 import { formatProjectDuration } from '@/studio/project-duration'
-import { LoginBackdrop } from '@/desktop/LoginBackdrop'
 import '@/workspace/workspace-home.css'
 import { DeployStrip } from '@/onboarding/DeployWizard'
 import {homeHasKoubo, loadHomeEditorProjects} from '@/workspace/home-edition'
 
-/** RUOK replaces the upstream entrance/module footage with the official mark until new product clips exist. */
 /** Parallax and entrances run only here; reduced motion or a small window lays the page out flat (same query as the CSS). */
 const MOTION_QUERY = '(prefers-reduced-motion: no-preference) and (min-width: 760px) and (min-height: 560px)'
 const motionOn = () => typeof window.matchMedia === 'function' && window.matchMedia(MOTION_QUERY).matches
@@ -101,7 +99,7 @@ function useParallax(ref: RefObject<HTMLElement | null>) {
     root.classList.add('home--js-parallax')
     const pick = (selector: string) => root.querySelector<HTMLElement>(selector)
     const hero = pick('.home-hero'), dim = pick('.home-hero__dim'), hint = pick('.home-hero__hint'), shield = pick('.home-shield')
-    const backdrop = pick(':scope > .login-backdrop-video')
+    const backdrop = pick('.home-ambient')
     // The clips stay whole in their frames (an inner drift would crop the picture-in-picture and the small card).
     const layers = [hero, dim, hint, shield, backdrop].filter((layer): layer is HTMLElement => !!layer)
     const media = window.matchMedia(MOTION_QUERY)
@@ -138,10 +136,17 @@ function useParallax(ref: RefObject<HTMLElement | null>) {
   }, [ref])
 }
 
-function HomeLoop() {
-  return <div className="home-media" aria-hidden="true"><div className="home-media__drift home-media__brand">
-    <img src="/ruok-icon-512.png" alt="" draggable={false} />
-  </div></div>
+/** One photograph per entrance, cropped to the person and the gear: the card title says the rest. */
+const HOME_STILLS = {
+  koubo: '/home/home-koubo.jpg',
+  general: '/home/home-general.jpg',
+  publish: '/home/home-publish.jpg',
+} as const
+
+function HomeStill({ kind }: { kind: keyof typeof HOME_STILLS }) {
+  return <div className="home-media" aria-hidden="true">
+    <img className="home-media__still" src={HOME_STILLS[kind]} alt="" loading="lazy" decoding="async" />
+  </div>
 }
 
 function ModuleCard({ module }: { module: ReturnType<typeof groupedModules>[number]['modules'][number] }) {
@@ -281,6 +286,7 @@ function HomeIntake({ open, onClose, onActivity, activity }: { open: boolean; on
 
 export default function WorkspaceHome() {
   const root = useRef<HTMLElement>(null)
+  const entries = useRef<HTMLDivElement>(null)
   const kouboButton = useRef<HTMLButtonElement>(null)
   const [activity, setActivity] = useState<QuickEditActivity | null>(null)
   // ?intake=1 opens 一键剪辑 at once (拿去剪 › 口播剪辑 from 文案发布)
@@ -290,19 +296,51 @@ export default function WorkspaceHome() {
   const [projectsKey, setProjectsKey] = useState(0)
   useLayoutEffect(() => { window.scrollTo(0, 0) }, [])
   useParallax(root)
+  // 光标深度：把指针在每张卡里的相对位置写成 --px / --py，卡片据此轻微倾斜，照片反向漂移
+  useEffect(() => {
+    const host = entries.current
+    if (!host || !motionOn()) return
+    let frame = 0, x = 0, y = 0
+    const cards = () => host.querySelectorAll<HTMLElement>('.home-entry')
+    const paint = () => {
+      frame = 0
+      for (const card of cards()) {
+        const rect = card.getBoundingClientRect()
+        const px = Math.max(-1, Math.min(1, (x - rect.left) / rect.width - .5))
+        const py = Math.max(-1, Math.min(1, (y - rect.top) / rect.height - .5))
+        card.style.setProperty('--px', px.toFixed(3))
+        card.style.setProperty('--py', py.toFixed(3))
+      }
+    }
+    const move = (event: PointerEvent) => {
+      x = event.clientX; y = event.clientY
+      if (!frame) frame = requestAnimationFrame(paint)
+    }
+    const reset = () => {
+      if (frame) { cancelAnimationFrame(frame); frame = 0 }
+      for (const card of cards()) { card.style.setProperty('--px', '0'); card.style.setProperty('--py', '0') }
+    }
+    host.addEventListener('pointermove', move)
+    host.addEventListener('pointerleave', reset)
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      host.removeEventListener('pointermove', move)
+      host.removeEventListener('pointerleave', reset)
+    }
+  }, [])
   const closeIntake = useCallback(() => {
     setIntakeOpen(false); setProjectsKey(key => key + 1)
     requestAnimationFrame(() => kouboButton.current?.focus({ preventScroll: true }))
   }, [])
   const status = activity ? activity.busy ? '一键剪辑正在处理' : activity.error ? '一键剪辑已暂停' : '一键剪辑等待继续' : ''
   return <main ref={root} className="home">
-    {/* the home page's backdrop: the cave petroglyph still (no video/WebGL: just the picture, dimmed for legibility) */}
-    <LoginBackdrop variant="home" src="/home/studio-faders.mp4" poster="/home/ruok-cave-petroglyph.jpg" posterOnly />
+    {/* a drawn ground, not a photograph: two faint glows over near-black, so the entrances sit on a calm surface */}
+    <div className="home-ambient" aria-hidden="true" />
     <h1 className="sr-only">RUOK 首页</h1>
     <div className="home-shield" aria-hidden="true" />
     <div className="home-hero" inert={intakeOpen}>
       <DeployStrip />
-      <div className="home-entries">
+      <div className="home-entries" ref={entries}>
         <section className="home-entry" data-pro={!homeHasKoubo || undefined} data-kind="koubo" aria-labelledby="home-entry-koubo">
           <div>
             <p className="home-entry__eyebrow"><i className="home-dot" data-kind="koubo" aria-hidden="true" />专业 · 极致可控</p>
@@ -313,7 +351,7 @@ export default function WorkspaceHome() {
               {status && <span className="home-entry__status" role="status"><i className="home-dot" data-kind="koubo" aria-hidden="true" />{status}</span>}
             </div>
           </div>
-          <HomeLoop />
+          <HomeStill kind="koubo" />
         </section>
         <section className="home-entry" data-kind="general" aria-labelledby="home-entry-general">
           <div>
@@ -324,7 +362,7 @@ export default function WorkspaceHome() {
               <Link className="home-entry__button" to={GENERAL_EDIT_PATH}>新建通用工程<ChevronRight size={16} aria-hidden="true" /></Link>
             </div>
           </div>
-          <HomeLoop />
+          <HomeStill kind="general" />
         </section>
         <section className="home-entry" data-pro={!homeHasKoubo || undefined} data-kind="publish" aria-labelledby="home-entry-publish">
           <div>
@@ -335,7 +373,7 @@ export default function WorkspaceHome() {
               {homeHasKoubo ? <Link className="home-entry__button" to="/publish">新建稿子<ChevronRight size={16} aria-hidden="true" /></Link> : <button type="button" className="home-entry__button" disabled>本分支未包含文案发布</button>}
             </div>
           </div>
-          <HomeLoop />
+          <HomeStill kind="publish" />
         </section>
       </div>
       <div className="home-hero__dim" aria-hidden="true" />
