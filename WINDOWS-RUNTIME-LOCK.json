@@ -46,13 +46,13 @@
     },
     {
       "name": "FFmpeg / ffprobe",
-      "version": "n8.1.3-36-ge22a4510c9-20261119",
-      "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-19-12-39/ffmpeg-n8.1.3-36-ge22a4510c9-win64-lgpl-shared-8.1.zip",
-      "sha256": "ae947c6f7f87d19cf3de80e448409419a9e81a18987d55ead133c55c2db29e9c",
+      "version": "n8.1.2-34-g9b6c8969e0-20260731",
+      "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-07-31-14-10/ffmpeg-n8.1.2-34-g9b6c8969e0-win64-lgpl-shared-8.1.zip",
+      "sha256": "c222a490dde4e7059f45495deef6bfb98dbcacc2b43df5b607546252037aa95c",
       "license": "LGPL-3.0-or-later",
       "licenseFile": "ffmpeg/LICENSE.txt",
-      "source": "https://github.com/FFmpeg/FFmpeg/tree/e22a4510c9",
-      "buildScripts": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/autobuild-2026-11-19-12-39"
+      "source": "https://github.com/FFmpeg/FFmpeg/tree/9b6c8969e0",
+      "buildScripts": "https://github.com/BtbN/FFmpeg-Builds/tree/autobuild-2026-07-31-14-10"
     },
     {
       "name": "Codex CLI",
@@ -134,18 +134,6 @@
     {"file":"codex-NOTICE","target":"codex/NOTICE","url":"https://raw.githubusercontent.com/openai/codex/rust-v0.165.0/NOTICE","sha256":"9d71575ecfd9a843fc1677b0efb08053c6ba9fd686a0de1a6f5382fd3c220915"}
   ],
   "runtimeSourceArchives": [
-    {
-      "file": "ffmpeg-e22a4510c9.tar.gz",
-      "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/e22a4510c9",
-      "sha256": "345ff23602f5f60613f158a965031d581955bec50121bafd0b9a792f805db6be",
-      "bytes": 16906666
-    },
-    {
-      "file": "FFmpeg-Builds-20261119-build-recipes.tar.gz",
-      "url": "https://codeload.github.com/FFmpeg-Builds/FFmpeg-Builds/tar.gz/autobuild-2026-11-19-12-39",
-      "sha256": "d150bad68557926f36a9ed5193cb07ae6f899cea71bd00ea0feab1c136ebae12",
-      "bytes": 119444
-    },
     {
       "file": "openscreen-ffmpeg-9b6c8969e0.tar.gz",
       "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/9b6c8969e0",
