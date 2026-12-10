@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   collect:
-    if: github.repository == 'saf1102/opentake-standard'
+    if: github.repository == 'amxile0316/ruok'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

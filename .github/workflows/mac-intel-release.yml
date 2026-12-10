@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.repository == 'saf1102/opentake-standard' && github.ref == 'refs/heads/main'
+    if: github.repository == 'amxile0316/ruok' && github.ref == 'refs/heads/main'
     # GitHub official runner reference: macos-15-intel is x64.
     runs-on: macos-15-intel
     timeout-minutes: 90
@@ -67,15 +67,15 @@ jobs:
           RELEASE_TAG: ${{ steps.identity.outputs.tag }}
         run: |
           node scripts/prepare-source-release.mjs --ref "$SOURCE_SHA" --tag "$RELEASE_TAG" --out release/source
-          unzip -p release/source/OpenTake-Standard-source.zip opentake-standard/release-source.json > release-source.json
+          unzip -p release/source/RUOK-source.zip ruok/release-source.json > release-source.json
       - run: npm run build:installer
       - name: Verify Intel executable and prepare Intel-only bundle
         env:
           SOURCE_SHA: ${{ steps.identity.outputs.commit }}
           RELEASE_TAG: ${{ steps.identity.outputs.tag }}
         run: |
-          file 'release/mac/OpenTake Standard.app/Contents/MacOS/OpenTake Standard'
-          lipo 'release/mac/OpenTake Standard.app/Contents/MacOS/OpenTake Standard' -verify_arch x86_64
+          file 'release/mac/RUOK.app/Contents/MacOS/RUOK'
+          lipo 'release/mac/RUOK.app/Contents/MacOS/RUOK' -verify_arch x86_64
           node scripts/prepare-mac-intel-release.mjs --artifacts release --out release/intel-bundle --commit "$SOURCE_SHA" --tag "$RELEASE_TAG"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

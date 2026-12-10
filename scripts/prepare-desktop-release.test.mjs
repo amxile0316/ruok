@@ -13,7 +13,7 @@ const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
 function fixture(){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'opentake-desktop-release-')),source=path.join(root,'source'),artifacts=path.join(root,'artifacts'),out=path.join(root,'bundle');
  fs.mkdirSync(source);fs.mkdirSync(artifacts);
- const commit='a'.repeat(40),version=pkg.version,tag=release.desktopTag(version,metadata.windowsBuild),zip=Buffer.from('source zip fixture'),filename='OpenTake-Standard-source.zip';
+ const commit='a'.repeat(40),version=pkg.version,tag=release.desktopTag(version,metadata.windowsBuild),zip=Buffer.from('source zip fixture'),filename=release.SOURCE_ZIP_NAME;
  fs.writeFileSync(path.join(source,filename),zip);fs.writeFileSync(path.join(source,filename+'.sha256'),`${sha(zip)}  ${filename}\n`);
  fs.writeFileSync(path.join(source,'source-release.json'),JSON.stringify({repository:release.REPOSITORY,commit,version,tag,filename,bytes:zip.length,sha256:sha(zip)}));
  fs.writeFileSync(path.join(source,'upgrade.json'),'{}');

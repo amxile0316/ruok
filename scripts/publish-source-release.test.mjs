@@ -6,10 +6,11 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import {publishSourceRelease,findReleaseByTag} from './publish-source-release.mjs';
 import {PUBLIC_REPOSITORY as repo} from './prepare-source-release.mjs';
+import contract from '../desktop/release-contract.cjs';
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 function fixture(){
  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'source-publish-test-'));
- const commit='a'.repeat(40),tag=`source-${commit}`,filename='OpenTake-Standard-source.zip',zip=Buffer.from('fixture ZIP bytes');
+ const commit='a'.repeat(40),tag=`source-${commit}`,filename=contract.SOURCE_ZIP_NAME,zip=Buffer.from('fixture ZIP bytes');
  const checksum=Buffer.from(`${hash(zip)}  ${filename}\n`);
  fs.writeFileSync(path.join(folder,filename),zip);fs.writeFileSync(path.join(folder,filename+'.sha256'),checksum);fs.writeFileSync(path.join(folder,'release-notes.md'),'notes');
  fs.writeFileSync(path.join(folder,'source-release.json'),JSON.stringify({repository:repo,commit,tag,filename,sha256:hash(zip),bytes:zip.length}));

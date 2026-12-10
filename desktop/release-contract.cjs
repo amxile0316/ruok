@@ -4,6 +4,11 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
 const REPOSITORY='amxile0316/ruok';
+// 源码发布身份的唯一定义处：脚本、测试与工作流都从这里取值，避免再出现上游常量。
+const PACKAGE_NAME='ruok';
+const SOURCE_ZIP_NAME='RUOK-source.zip';
+const SOURCE_ARCHIVE_PREFIX='ruok/';
+const RELEASE_TITLE='RUOK';
 function desktopTag(version,build){
  if(!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)||!Number.isSafeInteger(build)||build<1)throw Error('Invalid desktop version/build');
  return `desktop-v${version}-${build}`;
@@ -42,4 +47,4 @@ async function writeInstallerReceipt(root,installer,platform,arch){
  fs.writeFileSync(installer+'.build.json',JSON.stringify(receipt,null,2)+'\n');
  return receipt;
 }
-module.exports={REPOSITORY,desktopTag,macIntelTag,isMacIntelTag,macSourceTag,fileSha256,writeInstallerReceipt};
+module.exports={REPOSITORY,PACKAGE_NAME,SOURCE_ZIP_NAME,SOURCE_ARCHIVE_PREFIX,RELEASE_TITLE,desktopTag,macIntelTag,isMacIntelTag,macSourceTag,fileSha256,writeInstallerReceipt};

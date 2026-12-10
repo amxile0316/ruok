@@ -14,7 +14,7 @@ function fixture(){
  const git=(...args)=>{const r=spawnSync('git',args,{cwd:dir,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
  git('init','-b','main');git('config','user.name','Source archive test');git('config','user.email','test@example.invalid');git('remote','add','origin',`https://github.com/${PUBLIC_REPOSITORY}.git`);
  for(const name of ['README.md','LICENSE','NOTICE','package.json','package-lock.json'])fs.writeFileSync(path.join(dir,name),'tracked source');
- fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'opentake-standard',version:'1.0.1'}));
+ fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'ruok',version:'1.0.1'}));
  git('add','.');git('commit','-m','Source fixture');const sha=git('rev-parse','HEAD');git('update-ref','refs/remotes/origin/main',sha);
  return {dir,git,sha,cleanup:()=>fs.rmSync(dir,{recursive:true,force:true})};
 }
@@ -23,9 +23,9 @@ test('archive contains selected tracked commit, excludes untracked files and dir
   fs.writeFileSync(path.join(f.dir,'README.md'),'uncommitted change');fs.writeFileSync(path.join(f.dir,'personal-project.txt'),'not published');
   const out=path.join(f.dir,'prepared'),m=prepareSourceRelease({cwd:f.dir,out,ref:f.sha});
   assert.equal(m.commit,f.sha);assert.equal(m.tag,'v1.0.1');
-  const receipt=JSON.parse(spawnSync(unzip,['-p',path.join(out,m.filename),'opentake-standard/release-source.json'],{encoding:'utf8'}).stdout);assert.equal(receipt.version,'1.0.1');assert.equal(receipt.repository,PUBLIC_REPOSITORY);assert.ok(receipt.files['README.md']);
-  const list=spawnSync(unzip,['-Z1',path.join(out,m.filename)],{encoding:'utf8'});assert.equal(list.status,0);assert.ok(!list.stdout.includes('personal-project'));assert.ok(list.stdout.includes('opentake-standard/README.md'));
-  const read=spawnSync(unzip,['-p',path.join(out,m.filename),'opentake-standard/README.md'],{encoding:'utf8'});assert.equal(read.stdout,'tracked source');
+  const receipt=JSON.parse(spawnSync(unzip,['-p',path.join(out,m.filename),'ruok/release-source.json'],{encoding:'utf8'}).stdout);assert.equal(receipt.version,'1.0.1');assert.equal(receipt.repository,PUBLIC_REPOSITORY);assert.ok(receipt.files['README.md']);
+  const list=spawnSync(unzip,['-Z1',path.join(out,m.filename)],{encoding:'utf8'});assert.equal(list.status,0);assert.ok(!list.stdout.includes('personal-project'));assert.ok(list.stdout.includes('ruok/README.md'));
+  const read=spawnSync(unzip,['-p',path.join(out,m.filename),'ruok/README.md'],{encoding:'utf8'});assert.equal(read.stdout,'tracked source');
   assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(out,m.filename))).digest('hex'),m.sha256);
   assert.throws(()=>prepareSourceRelease({cwd:f.dir,out,ref:f.sha}),/overwrite/);
  }finally{f.cleanup();}
@@ -35,7 +35,7 @@ test('desktop source bundles retain the app version while using a new immutable 
  const f=fixture();try{
   const out=path.join(f.dir,'desktop'),tag='desktop-v1.0.1-2026110303';
   const manifest=prepareSourceRelease({cwd:f.dir,out,ref:f.sha,tag});assert.equal(manifest.tag,tag);assert.equal(manifest.version,'1.0.1');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(out,'upgrade.json'),'utf8')).standard.url,`https://github.com/${PUBLIC_REPOSITORY}/releases/download/${tag}/OpenTake-Standard-source.zip`);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(out,'upgrade.json'),'utf8')).standard.url,`https://github.com/${PUBLIC_REPOSITORY}/releases/download/${tag}/${manifest.filename}`);
   assert.throws(()=>prepareSourceRelease({cwd:f.dir,out:path.join(f.dir,'invalid'),ref:f.sha,tag:'desktop-v9.9.9-1'}),/Invalid source release tag/);
  }finally{f.cleanup();}
 });
@@ -54,7 +54,7 @@ test('Intel source receipt carries the independent Intel tag and rejects a misma
  const f=fixture();try{
   const out=path.join(f.dir,'intel'),tag='desktop-mac-x64-v1.0.1-2026110401';
   const manifest=prepareSourceRelease({cwd:f.dir,out,ref:f.sha,tag});assert.equal(manifest.tag,tag);
-  const receipt=JSON.parse(spawnSync(unzip,['-p',path.join(out,manifest.filename),'opentake-standard/release-source.json'],{encoding:'utf8'}).stdout);assert.equal(receipt.tag,tag);
+  const receipt=JSON.parse(spawnSync(unzip,['-p',path.join(out,manifest.filename),'ruok/release-source.json'],{encoding:'utf8'}).stdout);assert.equal(receipt.tag,tag);
   assert.throws(()=>prepareSourceRelease({cwd:f.dir,out:path.join(f.dir,'bad-intel'),ref:f.sha,tag:'desktop-mac-x64-v1.1.0-2026110401'}),/Invalid source release tag/);
  }finally{f.cleanup();}
 });

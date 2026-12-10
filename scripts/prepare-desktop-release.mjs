@@ -12,7 +12,7 @@ export async function prepareDesktopRelease({source,artifacts,out,commit}){
  const version=manifest.version,tag=manifest.tag;
  const pkg=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8'));
  if(version!==pkg.version)throw Error('Current app version differs from the source bundle');
- if(manifest.repository!==release.REPOSITORY||manifest.commit!==commit||manifest.localCandidate||manifest.filename!=='OpenTake-Standard-source.zip')throw Error('Source does not identify the reviewed official commit');
+ if(manifest.repository!==release.REPOSITORY||manifest.commit!==commit||manifest.localCandidate||manifest.filename!==release.SOURCE_ZIP_NAME)throw Error('Source does not identify the reviewed official commit');
  const zip=path.join(source,manifest.filename);
  if(await release.fileSha256(zip)!==manifest.sha256||fs.statSync(zip).size!==manifest.bytes||fs.readFileSync(zip+'.sha256','utf8')!==`${manifest.sha256}  ${manifest.filename}\n`)throw Error('Source checksum differs');
  const receipts=[];

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
+import release from '../desktop/release-contract.cjs';
 
 function count(value) {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid non-negative count');
@@ -79,7 +80,7 @@ export function collectClones(repo) {
   return JSON.parse(result.stdout);
 }
 
-export const SOURCE_ZIP_NAME = 'OpenTake-Standard-source.zip';
+export const SOURCE_ZIP_NAME = release.SOURCE_ZIP_NAME;
 function assetRecord(asset) {
   for (const key of ['id','releaseId','downloadCount']) count(asset[key]);
   if (!asset.id || !asset.releaseId || asset.name !== SOURCE_ZIP_NAME || typeof asset.tag !== 'string') throw new Error('Invalid source ZIP asset');
@@ -177,7 +178,7 @@ export function report(history) {
   const total=zip.assets.reduce((n,a)=>n+a.lastCount,0);
   const label={ 'first-baseline':'首次基线，不分配到今天', 'collection-gap':'漏采区间，不能拆成逐日下载量',
     'cross-utc-day':'跨 UTC 日区间，不能精确归日', 'within-utc-day':'同一 UTC 日内的观测增量'};
-  let text=`# OpenTake Standard 每日下载统计\n\n仓库：${history.repository}。最后尝试采集（UTC）：${history.lastCollectedAt}。\n\n`;
+  let text=`# ${release.RELEASE_TITLE} 每日下载统计\n\n仓库：${history.repository}。最后尝试采集（UTC）：${history.lastCollectedAt}。\n\n`;
   text+=`| 指标 | 结果 |\n|---|---|\n`+
     `| 官方 Release 源码 ZIP，已观测资产的累计下载次数（含首次基线、已删除资产） | ${zip.lastSuccessAt?total:'未知'} |\n`+
     `| ZIP 本次采集状态 | ${zip.status==='ok'?'成功':'不可用；以下保留值不是本次实时数据'} |\n`+

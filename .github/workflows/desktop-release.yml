@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   source:
-    if: github.repository == 'saf1102/opentake-standard' && github.ref == 'refs/heads/main'
+    if: github.repository == 'amxile0316/ruok' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -114,7 +114,7 @@ jobs:
           path: release/source
       - name: Use the verified official source receipt on macOS
         if: runner.os == 'macOS'
-        run: unzip -p release/source/OpenTake-Standard-source.zip opentake-standard/release-source.json > release-source.json
+        run: unzip -p release/source/RUOK-source.zip ruok/release-source.json > release-source.json
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:release
@@ -161,5 +161,5 @@ jobs:
           import {findReleaseByTag} from './scripts/publish-source-release.mjs';
           if(findReleaseByTag(process.env.GITHUB_REPOSITORY,process.env.RELEASE_TAG))throw Error('Release/draft already exists; refusing replacement');
           NODE
-          gh release create "$RELEASE_TAG" release/bundle/* --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "OpenTake Standard $APP_VERSION macOS and Windows" --notes-file release/bundle/release-notes.md --draft
+          gh release create "$RELEASE_TAG" release/bundle/* --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "RUOK $APP_VERSION macOS and Windows" --notes-file release/bundle/release-notes.md --draft
           echo 'Draft created. Complete the handoff acceptance checks before publishing it as Latest.' >> "$GITHUB_STEP_SUMMARY"
