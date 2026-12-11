@@ -69,9 +69,11 @@ npm run build:installer
 
 ![RUOK 通用剪辑](screenshots/general.png)
 
-![RUOK 录屏运镜](screenshots/screen.png)
+![RUOK 文案发布](screenshots/publish.png)
 
-当前 `screenshots/` 仍是基线版本的界面截图，品牌与配色以实际构建为准。
+![RUOK 风格库](screenshots/styles.png)
+
+截图来自 Windows x64 的 2.2.1 实机构建。录屏运镜需另装 OpenScreen，未在此展示。
 
 ## 智能体接入
 
