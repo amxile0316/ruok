@@ -121,7 +121,8 @@ export async function prepareWindowsRuntimes({root=path.resolve(source,'../runti
  if(ffmpegEntries.length!==1)throw Error('Unexpected FFmpeg archive layout');
  await copy(path.join(ffmpeg,ffmpegEntries[0]),path.join(stage,'ffmpeg'));
  const codex=await unpack('Codex CLI');await copy(path.join(codex,'package'),path.join(stage,'codex'));
- for(const item of lock.runtimeFiles||[])await fs.copyFile(await lockedDownload(item,cache),path.join(stage,item.target));
+ // 目标可能是嵌套路径（例如 asr/whisper-ggml/…），先建好父目录再拷。
+ for(const item of lock.runtimeFiles||[]){const to=path.join(stage,item.target);await fs.mkdir(path.dirname(to),{recursive:true});await fs.copyFile(await lockedDownload(item,cache),to);}
  await copy(await unpack('Chromium Headless Shell'),path.join(stage,'browsers/chromium_headless_shell-1243'));
  const setup=await unpack('OpenScreen');
  async function find(folder,name){for(const entry of await fs.readdir(folder,{withFileTypes:true})){const file=path.join(folder,entry.name);if(entry.name===name)return file;if(entry.isDirectory()){const found=await find(file,name);if(found)return found;}}}
