@@ -4,6 +4,10 @@ RUOK 是本地视频工具：通用剪辑、录屏运镜与智能体出片。编
 
 代码基线是 OpenTake Standard 1.1.3（AGPL-3.0-only）。本仓库是冻结基线后的独立演进，不再合并上游代码，也不连接上游更新服务或 Pro 服务。上游来源、逐项改动与许可说明见 [RUOK-PROVENANCE.md](RUOK-PROVENANCE.md)。
 
+## 下载安装（普通用户）
+
+到 [Releases](https://github.com/amxile0316/ruok/releases/latest) 下载 `RUOK-Setup-<version>-x64.exe` 双击安装。安装包未签名，若出现「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。升级与卸载都会保留工程和配置。
+
 ## 系统要求
 
 - Windows 10 22H2 x64 或 Windows 11 x64
@@ -20,7 +24,7 @@ node scripts/build-desktop-ui.mjs
 npm start
 ```
 
-`npm run typecheck` 单独验证 TypeScript。`npm run build:native` 编译 Windows 原生录制/合成组件，缺少 MSVC 工具链时会明确报错。`npm test` 需要先装好依赖；个别桌面用例还需要 `unzip` 与 Chromium。
+`npm run typecheck` 单独验证 TypeScript。`npm run build:native` 编译 Windows 原生录制/合成组件，缺少 MSVC 工具链时会明确报错。`npm test` 需要先装好依赖与 Chromium；本地没有 `unzip` 时源码包用例会自动改用系统 `tar`。
 
 ## 构建 Windows 安装包
 
@@ -31,21 +35,7 @@ npm run build:installer
 
 产物是 `RUOK-Setup-<version>-x64.exe`。默认不签名，首次运行会出现「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」即可。构建细节见 [BUILD-WINDOWS.md](BUILD-WINDOWS.md) 与 [WINDOWS-INSTALLER.md](WINDOWS-INSTALLER.md)。
 
-### 代码签名（Azure Trusted Signing）
-
-签名链路已接好，配置齐全就自动签，缺任意一项都按未签名构建，不会让打包失败。需要七个值：
-
-| 变量 | 放哪里 | 说明 |
-| --- | --- | --- |
-| `AZURE_TENANT_ID` | Actions Secret | Entra 租户 |
-| `AZURE_CLIENT_ID` | Actions Secret | 服务主体应用 ID |
-| `AZURE_CLIENT_SECRET` | Actions Secret | 服务主体密钥 |
-| `RUOK_SIGN_ENDPOINT` | Actions Variable | 如 `https://eus.codesigning.azure.net/` |
-| `RUOK_SIGN_ACCOUNT` | Actions Variable | Trusted Signing 账户名 |
-| `RUOK_SIGN_PROFILE` | Actions Variable | 证书配置文件（Certificate Profile）名 |
-| `RUOK_SIGN_PUBLISHER` | Actions Variable | 证书上的发布者名称，须完全一致 |
-
-本地构建时把这七个设成环境变量即可，`npm run build:installer` 会走同一套判断。CI 在配置了 `RUOK_SIGN_PUBLISHER` 时会额外校验签名有效性，签名无效直接失败。
+签名链路保留但当前不启用：Azure Trusted Signing 的七个参数（3 个 Secret + 4 个 Variable）齐备时会自动签名，缺任意一项都按未签名构建，不影响打包。参数说明见 [RUOK-PROVENANCE.md](RUOK-PROVENANCE.md) 与工作流文件。
 
 ## 功能
 
