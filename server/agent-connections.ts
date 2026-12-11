@@ -64,7 +64,8 @@ async function cliAuthentication(id:ConnectionId,config:ConnectionConfig,executa
     assertAgentExecutionAllowed(id);const result=await execFileAsync(executable,id==='claude'?['auth','status','--json']:['login','status'],{env,signal:controller.signal,timeout:deps.timeoutMs??8000,maxBuffer:65536});
     if(id==='claude'){try{const value=JSON.parse(result.stdout);if(value.loggedIn===true)return {state:'connected',message:'已接通'};if(value.loggedIn===false)return {state:'needs-login',message:'还没登录'};}catch{}return {state:'unknown',message:'没查到，请重新检查'};}
     const output=result.stdout+' '+result.stderr;
-    return /not logged in|not authenticated/i.test(output)?{state:'needs-login',message:'还没登录'}:/logged in/i.test(output)?{state:'connected',message:'已接通'}:{state:'unknown',message:'没查到，请重新检查'};
+    // 新版 Codex CLI（0.150+）用「API key configured」表示已用 API 密钥登录，旧版本写作「Logged in using an API key」。
+    return /not logged in|not authenticated/i.test(output)?{state:'needs-login',message:'还没登录'}:/logged in|api key configured/i.test(output)?{state:'connected',message:'已接通'}:{state:'unknown',message:'没查到，请重新检查'};
    }catch(error){
     // Inspect known auth markers only; raw CLI output may contain account data and is never returned/logged.
     const value=error as {stdout?:string;stderr?:string};

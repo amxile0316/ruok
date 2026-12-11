@@ -43,7 +43,8 @@ export async function agentInstallationStatus(kind:'codex'|'claude',configured?:
  const login={loginCommand:`${shq(detected.executable)} login`,...(notice?{notice}:{})};
  try{
   const result=await execFileAsync(detected.executable,['login','status'],{env:tools.loginEnvironment(),timeout:8000,maxBuffer:65536});
-  const loggedIn=/logged in/i.test(result.stdout+' '+result.stderr)&&!/not logged in/i.test(result.stdout+' '+result.stderr);
+  // 新版 Codex CLI 的 API 密钥登录写作「API key configured」，旧版本写作「Logged in using an API key」。
+  const loggedIn=/logged in|api key configured/i.test(result.stdout+' '+result.stderr)&&!/not logged in/i.test(result.stdout+' '+result.stderr);
   return {...detected,...login,state:loggedIn?'ready':'needs-login'};
  }catch(error){
   const message=String(error);
