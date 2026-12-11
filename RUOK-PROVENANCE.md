@@ -126,6 +126,14 @@ JSON、Markdown、二进制资源等无法安全插入注释的文件，以本�
 - `server/handoff.test.ts`：交接纯函数的回归测试。
 - `RELEASE-NOTES-2.1.0.md`：本版发布说明。
 
+### 2.9 2.2.1 口播素材转写
+
+- 新增 `server/talk-asr.ts`：复用安装包内 OpenScreen 附带的 whisper.cpp（`whisper-stt-server.exe`，引擎不新增体积），模型 `ggml-small-q8_0.bin`（264 MB）按需下载并校验 SHA-256，失败自动清掉半截文件；默认按 HuggingFace → hf-mirror 两个源依次尝试（国内直连 HF 会超时），可用 `RUOK_WHISPER_MODEL_URL` 整体替换。超过 120 秒的素材先用 ffmpeg 切块再转写，时间按块偏移拼回原时间轴。
+- 新增 `server/talk-asr.test.ts`：引擎候选路径、模型目录解析、引擎分段转句子、切块计划的回归测试。
+- `server/talk-place.ts`：`/api/talk/asr`（状态 / 下载模型 / 转写）并入口播路由。
+- `src/talk/talk-api.ts`、`src/talk/TalkPage.tsx`：口播页新增「从素材转写逐字稿」、模型下载进度、缺引擎/缺模型时的明确提示；转写结果是 SRT，直接进原有拆句流程。
+- 实测（本机 2.2.1 安装包的引擎）：Huihui 合成中文语音 7.7 秒 → 2 句 SRT，转写 8.9 秒；184.6 秒素材切两块 → 49 句，时间轴连续到 03:05。
+
 ## 3. 验证记录
 
 | 步骤 | 结果 | 说明 |

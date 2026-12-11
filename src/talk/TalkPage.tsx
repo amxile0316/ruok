@@ -3,7 +3,7 @@ import {Link} from 'react-router'
 import {parseTranscript,planTranscript,cutListText,buildAss,talkPlacement,type TalkSentence} from '../../shared/talk.ts'
 import {generalApi,announceGeneralChange,errorText} from '../general/general-api'
 import type {GeneralProjectSummary} from '../general/general-contract'
-import {placeTalk,type TalkPlaceResult} from './talk-api'
+import {asrStatus,placeTalk,startAsrModelDownload,transcribeMediaFile,type TalkAsrStatus,type TalkPlaceResult} from './talk-api'
 import './talk.css'
 
 const clock = (value: number) => {
@@ -40,6 +40,10 @@ export default function TalkPage() {
   const [progress, setProgress] = useState(0)
   const [placeError, setPlaceError] = useState('')
   const [placed, setPlaced] = useState<TalkPlaceResult | null>(null)
+  const [asr, setAsr] = useState<TalkAsrStatus | null>(null)
+  const [asrBusy, setAsrBusy] = useState(false)
+  const [asrError, setAsrError] = useState('')
+  const [asrNotice, setAsrNotice] = useState('')
   const mediaRef = useRef<HTMLInputElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -60,6 +64,45 @@ export default function TalkPage() {
     setSentences(parseTranscript(source))
     setParsed(false)
   }, [source])
+
+  // 转写引擎和模型都在本机：进页面问一次状态，下载中则轮询进度。
+  useEffect(() => {
+    let alive = true
+    asrStatus().then(status => { if (alive) setAsr(status) }, failure => { if (alive) setAsrError(errorText(failure)) })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    if (asr?.download.state !== 'downloading') return
+    const timer = setInterval(() => { asrStatus().then(setAsr, () => undefined) }, 1200)
+    return () => clearInterval(timer)
+  }, [asr?.download.state])
+
+  const downloadModel = () => {
+    setAsrError('')
+    startAsrModelDownload().then(
+      state => setAsr(current => (current ? {...current, download: state} : current)),
+      failure => setAsrError(errorText(failure)),
+    )
+  }
+
+  const transcribe = async () => {
+    if (!mediaFile || asrBusy) return
+    setAsrBusy(true)
+    setAsrError('')
+    setAsrNotice('')
+    try {
+      const result = await transcribeMediaFile(mediaFile)
+      setSource(result.srt)
+      if (!duration && result.duration > 0) setDuration(Math.ceil(result.duration))
+      setAsrNotice(`已转出 ${result.sentences} 句（${result.engine}），下面按句删掉不要的。`)
+    } catch (failure) {
+      setAsrError(errorText(failure))
+      asrStatus().then(setAsr, () => undefined)
+    } finally {
+      setAsrBusy(false)
+    }
+  }
 
   const toggle = (id: string) => {
     setSentences(rows => rows.map(row => (row.id === id ? {...row, keep: !row.keep} : row)))
@@ -160,7 +203,7 @@ export default function TalkPage() {
         <div>
           <p className="talk-kicker">口播 · 文字驱动</p>
           <h1>口播剪辑</h1>
-          <p className="talk-lede">粘贴逐字稿或导入 SRT，按句删除静音与口误，导出字幕和剪切清单。素材只在本机读取时长，不上传。</p>
+          <p className="talk-lede">先从素材转写逐字稿，或粘贴稿件、导入 SRT；按句删除静音与口误，导出字幕和剪切清单。转写和读时长都在本机做，素材不上传。</p>
         </div>
         <Link className="talk-ghost" to="/">返回首页</Link>
       </header>
@@ -197,6 +240,25 @@ export default function TalkPage() {
             />
             <span className="talk-hint">{mediaName || '也可以直接填秒数'}</span>
           </div>
+
+          <div className="talk-row">
+            <button type="button" className="talk-btn" onClick={() => { void transcribe() }} disabled={!mediaFile || asrBusy || !asr?.engine || !asr?.model}>
+              {asrBusy ? '转写中…（长素材要等一会儿）' : '从素材转写逐字稿'}
+            </button>
+            {asr && !asr.engine && <span className="talk-hint">本机没有语音引擎：只有安装版内置了 whisper，源码运行需要先准备运行库。</span>}
+            {asr?.engine && !asr.model && asr.download.state !== 'downloading' && (
+              <>
+                <span className="talk-hint">首次转写要先下载语音模型（约 {Math.round(asr.modelTotal / 1048576)} MB）。</span>
+                <button type="button" className="talk-btn" onClick={downloadModel}>下载模型</button>
+              </>
+            )}
+            {asr?.download.state === 'downloading' && (
+              <span className="talk-hint">模型下载中 {Math.floor((asr.download.received / Math.max(1, asr.download.total)) * 100)}%（{Math.round(asr.download.received / 1048576)} / {Math.round(asr.download.total / 1048576)} MB）</span>
+            )}
+            {asr?.model && !asrBusy && <span className="talk-hint">识别在本机做：素材只在本机读，不上传。</span>}
+          </div>
+          {asrError && <p className="talk-error" role="alert">{asrError}</p>}
+          {asrNotice && <p className="talk-hint">{asrNotice}</p>}
 
           <label className="talk-switch">
             <input type="checkbox" checked={compact} onChange={event => setCompact(event.target.checked)} />

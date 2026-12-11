@@ -22,6 +22,7 @@ import {hyperframesToLayers} from './general/hf-project.ts';
 import {ffmpegPath,ffprobePath} from './general/kit-env.ts';
 import {exportRunning} from './general/export.ts';
 import type {TalkPlaceCaption,TalkPlaceSegment} from '../shared/talk.ts';
+import {handleTalkAsr} from './talk-asr.ts';
 import type {GeneralProject} from '../src/general/general-contract.ts';
 
 const exec = promisify(execFile);
@@ -328,9 +329,13 @@ export async function placeTalk(input: TalkPlaceInput): Promise<TalkPlaceResult>
   }
 }
 
-/** /api/talk：目前只有落轨一个动作。 */
+/** /api/talk：落轨一个动作，转写（/asr）交给 talk-asr。 */
 export async function handleTalkApi(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url || '/', 'http://local');
+  if (url.pathname.startsWith('/asr')) {
+    req.url = req.url!.replace('/asr', '') || '/';
+    return await handleTalkAsr(req, res);
+  }
   try {
     if (url.pathname === '/place' && req.method === 'POST') {
       const result = await placeTalk(validatePlace(await bodyJson(req)));
