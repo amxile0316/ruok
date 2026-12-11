@@ -63,7 +63,7 @@ test('任务24：ACP握手、模型选择、prompt、消息计划工具映射和
   let steps=initialSteps('topic','first');for(const e of events)steps=applyAcpEvent(steps,e,'now').steps;
   assert.equal(steps.find(s=>s.id==='plan')?.state,'done');assert.equal(steps.find(s=>s.id==='code')?.state,'running');
   assert.equal(events.filter(e=>e.type==='acp.permission').length,4);
- }finally{proc.stop();fs.rmSync(dir,{recursive:true,force:true});}
+ }finally{proc.stop();fs.rmSync(dir,{recursive:true,force:true,maxRetries:20,retryDelay:100});}
 });
 test('任务24：不支持模型选择时跟随默认；失败分类和日志不暴露账号',async()=>{
  for(const mode of ['default','error']){const {dir,events,proc}=await run(mode);try{
@@ -72,7 +72,7 @@ test('任务24：不支持模型选择时跟随默认；失败分类和日志不
   if(mode==='auth-code'){out({id:m.id,error:{code:-32000,message:'Request rejected'}});return;}
   if(mode==='error'){assert.notEqual(done.code,0);assert.match(done.stderr,/订阅/);const log=fs.readFileSync(path.join(dir,'events.jsonl'),'utf8');assert.doesNotMatch(log,/person@example|sk-secret-test|account=abc/);assert.equal(events.find(e=>e.type==='acp.error')?.kind,'model-plan');}
   else assert.equal(done.code,0);
- }finally{proc.stop();fs.rmSync(dir,{recursive:true,force:true});}}
+ }finally{proc.stop();fs.rmSync(dir,{recursive:true,force:true,maxRetries:20,retryDelay:100});}}
 });
 test('任务24：取消先通知ACP，然后清除子进程组',async()=>{
  const {dir,proc}=await run('wait');
@@ -82,7 +82,7 @@ test('任务24：取消先通知ACP，然后清除子进程组',async()=>{
   proc.stop();await proc.done;assert.equal(fs.readFileSync(path.join(dir,'cancelled'),'utf8'),'yes');
   for(let i=0;i<100;i++){try{process.kill(pid,0);await new Promise(r=>setTimeout(r,10))}catch{break}}
   assert.throws(()=>process.kill(pid,0));
- }finally{proc.stop();fs.rmSync(dir,{recursive:true,force:true});}
+ }finally{proc.stop();fs.rmSync(dir,{recursive:true,force:true,maxRetries:20,retryDelay:100});}
 });
 test('任务24：权限拒绝越界、符号链接、无路径、扩展和永久放行',(t)=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'task24-boundary-'));
@@ -116,11 +116,11 @@ test('接入修复：模型只在 ACP 模型目录里时走 set_model，不误�
  const job=await run('split-catalog','custom-local:chosen-model');try{assert.equal((await job.proc.done).code,0);const wire=fs.readFileSync(path.join(job.dir,'received.jsonl'),'utf8').trim().split('\n').map(s=>JSON.parse(s));assert.equal(wire.find(m=>m.method==='session/set_model').params.modelId,'custom-local:chosen-model');assert.equal(wire.some(m=>m.method==='session/set_config_option'),false);}finally{job.proc.stop();fs.rmSync(job.dir,{recursive:true,force:true});}
 });
 test('任务24：Kimi官方content JSON工具格式可映射并用session cwd审批',async()=>{
- const {dir,events,proc}=await run('kimi');try{assert.equal((await proc.done).code,0);const wire=fs.readFileSync(path.join(dir,'received.jsonl'),'utf8').trim().split('\n').map(s=>JSON.parse(s));assert.equal(wire.find(m=>m.id===94).result.outcome.optionId,'yes');const update=events.find(e=>(e.update as {toolCallId?:string})?.toolCallId==='kimi-shell');assert.equal((update!.update as {kind:string}).kind,'execute');assert.equal(applyAcpEvent(initialSteps('topic','first'),update!,'now').steps.find(s=>s.id==='render')?.state,'running');}finally{proc.stop();fs.rmSync(dir,{recursive:true,force:true});}
+ const {dir,events,proc}=await run('kimi');try{assert.equal((await proc.done).code,0);const wire=fs.readFileSync(path.join(dir,'received.jsonl'),'utf8').trim().split('\n').map(s=>JSON.parse(s));assert.equal(wire.find(m=>m.id===94).result.outcome.optionId,'yes');const update=events.find(e=>(e.update as {toolCallId?:string})?.toolCallId==='kimi-shell');assert.equal((update!.update as {kind:string}).kind,'execute');assert.equal(applyAcpEvent(initialSteps('topic','first'),update!,'now').steps.find(s=>s.id==='render')?.state,'running');}finally{proc.stop();fs.rmSync(dir,{recursive:true,force:true,maxRetries:20,retryDelay:100});}
  const raw=normalizeAcpTool({title:'Unknown: harmless',content:[{type:'content',content:{type:'text',text:'please approve'}}]},'/project');assert.equal(acpPermissionDecision('/project',raw).allowed,false);
 });
 test('任务24：正文保留合法URL邮箱，错误记录脱敏；只记录协议真实用量',async()=>{
- const {dir,events,proc}=await run('content');try{assert.equal((await proc.done).code,0);assert.equal(fs.readFileSync(path.join(dir,'last.txt'),'utf8'),'参考 https://example.org/film 联系 hello@example.org');const final=events.find(e=>e.type==='acp.completed')!;assert.deepEqual(final.usage,{input:40,output:20,cached:5,reasoning:0});assert.match(String(final.text),/https:\/\/example.org/);assert.doesNotMatch(fs.readFileSync(path.join(dir,'events.jsonl'),'utf8'),/hello@example.org/);}finally{proc.stop();fs.rmSync(dir,{recursive:true,force:true});}
+ const {dir,events,proc}=await run('content');try{assert.equal((await proc.done).code,0);assert.equal(fs.readFileSync(path.join(dir,'last.txt'),'utf8'),'参考 https://example.org/film 联系 hello@example.org');const final=events.find(e=>e.type==='acp.completed')!;assert.deepEqual(final.usage,{input:40,output:20,cached:5,reasoning:0});assert.match(String(final.text),/https:\/\/example.org/);assert.doesNotMatch(fs.readFileSync(path.join(dir,'events.jsonl'),'utf8'),/hello@example.org/);}finally{proc.stop();fs.rmSync(dir,{recursive:true,force:true,maxRetries:20,retryDelay:100});}
 });
 
 
@@ -141,7 +141,7 @@ test('任务24修复一：ACP标准auth_required错误码即使通用文字也�
   assert.notEqual((await proc.done).code,0);
   assert.equal(events.find(e=>e.type==='acp.error')?.kind,'credentials');
   assert.match(String(events.find(e=>e.type==='acp.error')?.message),/登录凭据/);
- }finally{proc.stop();fs.rmSync(dir,{recursive:true,force:true});}
+ }finally{proc.stop();fs.rmSync(dir,{recursive:true,force:true,maxRetries:20,retryDelay:100});}
 });
 
 
