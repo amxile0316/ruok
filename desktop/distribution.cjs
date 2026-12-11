@@ -16,4 +16,13 @@ function unsignedBuildEnvironment(env){
  for(const key of Object.keys(result))if(/^(?:WIN_)?CSC_/i.test(key))delete result[key];
  result.CSC_IDENTITY_AUTO_DISCOVERY='false';return result;
 }
-module.exports={OFFLINE_CHANNEL,distributionIdentity,distributionEnvironment,unsignedBuildEnvironment};
+// Azure Trusted Signing：四项服务端参数 + 发布者名称齐全时才启用；缺任意一项都按未签名处理。
+const AZURE_SIGNING_KEYS=['AZURE_TENANT_ID','AZURE_CLIENT_ID','AZURE_CLIENT_SECRET','RUOK_SIGN_ENDPOINT','RUOK_SIGN_ACCOUNT','RUOK_SIGN_PROFILE','RUOK_SIGN_PUBLISHER'];
+function azureSigningOptions(env=process.env){
+ if(!AZURE_SIGNING_KEYS.every(key=>env[key]))return null;
+ return {publisherName:env.RUOK_SIGN_PUBLISHER,endpoint:env.RUOK_SIGN_ENDPOINT,certificateProfileName:env.RUOK_SIGN_PROFILE,codeSigningAccountName:env.RUOK_SIGN_ACCOUNT};
+}
+function buildEnvironment(env){
+ return azureSigningOptions(env)?{...env}:unsignedBuildEnvironment(env);
+}
+module.exports={OFFLINE_CHANNEL,distributionIdentity,distributionEnvironment,unsignedBuildEnvironment,azureSigningOptions,buildEnvironment};

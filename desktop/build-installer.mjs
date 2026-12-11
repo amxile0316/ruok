@@ -18,11 +18,12 @@ if(process.platform!=='win32'||process.arch!=='x64')throw Error('此安装器仅
 await prepareWindowsRuntimes({root:runtimePaths.windowsRuntimeRoot(root)});
 windowsSource.writeWindowsSourceReceipt(root);
 await prepareRuntimeManifest(root);
+const signing=distribution.azureSigningOptions(process.env);
 const result=spawnSync(process.execPath,['node_modules/electron-builder/cli.js','--config','desktop/installer.builder.config.cjs','--win','nsis','--x64','--publish','never'],
- {cwd:root,stdio:'inherit',env:distribution.unsignedBuildEnvironment(process.env)});
+ {cwd:root,stdio:'inherit',env:distribution.buildEnvironment(process.env)});
 if(result.error)throw result.error;
 if(result.status!==0)throw Error(`Windows 安装器构建失败（${result.status}）。`);
 const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
 await release.writeInstallerReceipt(root,path.join(root,`release/windows/RUOK-Setup-${version}-x64.exe`),'win32','x64');
-console.log('RUOK Windows 完整离线安装器已生成；未签名、未发布。');
+console.log(signing?`RUOK Windows 完整离线安装器已生成；已用 Azure Trusted Signing（${signing.publisherName}）签名，未发布。`:'RUOK Windows 完整离线安装器已生成；未签名、未发布。');
 }

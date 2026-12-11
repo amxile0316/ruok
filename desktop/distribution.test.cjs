@@ -1,12 +1,12 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const {OFFLINE_CHANNEL,distributionIdentity,distributionEnvironment,unsignedBuildEnvironment}=require('./distribution.cjs');
+const {OFFLINE_CHANNEL,distributionIdentity,distributionEnvironment,unsignedBuildEnvironment,azureSigningOptions,buildEnvironment}=require('./distribution.cjs');
 const {assetRoot}=require('./assets.cjs');
 const {applicationMenu}=require('./menu.cjs');
 const vm=require('node:vm');
 
 test('Mac assembly never includes Windows native capture executables from a shared checkout',()=>{
  const source=fs.readFileSync(path.join(__dirname,'builder.config.cjs'),'utf8');
- const load=platform=>{const context={module:{exports:{}},process:{platform}};vm.runInNewContext(source,context);return context.module.exports};
+ const load=platform=>{const context={module:{exports:{}},process:{platform,env:{}},require:()=>require('./distribution.cjs')};vm.runInNewContext(source,context);return context.module.exports};
  assert.ok(load('win32').files.includes('native/windows/wgc-capture.exe'));
  assert.ok(!load('darwin').files.some(file=>file.startsWith('native/windows/')));
  assert.equal(load('darwin').mac.identity,null);
@@ -43,4 +43,15 @@ test('installer edits icon/version resources without signing, and ships assets o
 test('unsigned packaging removes certificate inputs without altering the parent environment',()=>{
  const input={PATH:'existing',WIN_CSC_LINK:'dummy-test-value',CSC_KEY_PASSWORD:'dummy-test-value',CSC_IDENTITY_AUTO_DISCOVERY:'true'},result=unsignedBuildEnvironment(input);
  assert.equal(result.PATH,input.PATH);assert.equal(result.WIN_CSC_LINK,undefined);assert.equal(result.CSC_KEY_PASSWORD,undefined);assert.equal(result.CSC_IDENTITY_AUTO_DISCOVERY,'false');assert.equal(input.CSC_IDENTITY_AUTO_DISCOVERY,'true');
+});
+test('Azure Trusted Signing 只在七项参数齐全时启用，未配置时保持未签名',()=>{
+ const full={AZURE_TENANT_ID:'tenant',AZURE_CLIENT_ID:'client',AZURE_CLIENT_SECRET:'secret',RUOK_SIGN_ENDPOINT:'https://eus.codesigning.azure.net/',RUOK_SIGN_ACCOUNT:'ruok-signing',RUOK_SIGN_PROFILE:'ruok-profile',RUOK_SIGN_PUBLISHER:'RUOK Studio'};
+ assert.equal(azureSigningOptions({}),null);
+ assert.equal(azureSigningOptions({...full,RUOK_SIGN_PROFILE:''}),null);
+ assert.deepEqual(azureSigningOptions(full),{publisherName:'RUOK Studio',endpoint:full.RUOK_SIGN_ENDPOINT,certificateProfileName:'ruok-profile',codeSigningAccountName:'ruok-signing'});
+ const configured=buildEnvironment({...full,PTAH:'keep'});
+ assert.equal(configured.AZURE_CLIENT_SECRET,'secret');
+ assert.equal(buildEnvironment({PATH:'p'}).CSC_IDENTITY_AUTO_DISCOVERY,'false');
+ const config=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'builder.config.cjs'),'utf8'),{module:{exports:{}},process:{platform:'win32',env:full},require:()=>({azureSigningOptions})});
+ assert.equal(config.win.signExecutable,true);assert.equal(config.win.azureSignOptions.publisherName,'RUOK Studio');
 });

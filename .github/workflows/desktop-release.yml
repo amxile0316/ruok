@@ -76,6 +76,14 @@ jobs:
     timeout-minutes: 90
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # Azure Trusted Signing：四项服务端参数 + 发布者名称齐备时自动签名，缺任一项则保持未签名。
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      RUOK_SIGN_ENDPOINT: ${{ vars.RUOK_SIGN_ENDPOINT }}
+      RUOK_SIGN_ACCOUNT: ${{ vars.RUOK_SIGN_ACCOUNT }}
+      RUOK_SIGN_PROFILE: ${{ vars.RUOK_SIGN_PROFILE }}
+      RUOK_SIGN_PUBLISHER: ${{ vars.RUOK_SIGN_PUBLISHER }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -106,6 +114,14 @@ jobs:
       - run: npm run test:release
       - name: Compile native components and create the local-signing-only installer
         run: npm run build:installer
+      - name: 校验安装包签名
+        if: env.RUOK_SIGN_PUBLISHER != ''
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem release/windows/*.exe | Select-Object -First 1
+          $sig = Get-AuthenticodeSignature $exe.FullName
+          if ($sig.Status -ne 'Valid') { throw "签名无效：$($sig.Status) - $($sig.StatusMessage)" }
+          Write-Host "签名有效：$($sig.SignerCertificate.Subject)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-${{ matrix.platform }}

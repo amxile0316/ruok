@@ -29,7 +29,23 @@ npm run build
 npm run build:installer
 ```
 
-产物是 `RUOK-Setup-<version>-x64.exe`。安装包目前未做代码签名，首次运行会出现「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」即可。构建细节见 [BUILD-WINDOWS.md](BUILD-WINDOWS.md) 与 [WINDOWS-INSTALLER.md](WINDOWS-INSTALLER.md)。
+产物是 `RUOK-Setup-<version>-x64.exe`。默认不签名，首次运行会出现「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」即可。构建细节见 [BUILD-WINDOWS.md](BUILD-WINDOWS.md) 与 [WINDOWS-INSTALLER.md](WINDOWS-INSTALLER.md)。
+
+### 代码签名（Azure Trusted Signing）
+
+签名链路已接好，配置齐全就自动签，缺任意一项都按未签名构建，不会让打包失败。需要七个值：
+
+| 变量 | 放哪里 | 说明 |
+| --- | --- | --- |
+| `AZURE_TENANT_ID` | Actions Secret | Entra 租户 |
+| `AZURE_CLIENT_ID` | Actions Secret | 服务主体应用 ID |
+| `AZURE_CLIENT_SECRET` | Actions Secret | 服务主体密钥 |
+| `RUOK_SIGN_ENDPOINT` | Actions Variable | 如 `https://eus.codesigning.azure.net/` |
+| `RUOK_SIGN_ACCOUNT` | Actions Variable | Trusted Signing 账户名 |
+| `RUOK_SIGN_PROFILE` | Actions Variable | 证书配置文件（Certificate Profile）名 |
+| `RUOK_SIGN_PUBLISHER` | Actions Variable | 证书上的发布者名称，须完全一致 |
+
+本地构建时把这七个设成环境变量即可，`npm run build:installer` 会走同一套判断。CI 在配置了 `RUOK_SIGN_PUBLISHER` 时会额外校验签名有效性，签名无效直接失败。
 
 ## 功能
 
