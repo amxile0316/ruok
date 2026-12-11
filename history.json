@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "repository": "amxile0316/ruok",
+  "firstCollectedAt": "2026-12-11T12:05:02.599Z",
+  "clones": {
+    "status": "unavailable",
+    "lastSuccessAt": null,
+    "history": null,
+    "attemptedAt": "2026-12-11T12:05:02.599Z"
+  },
+  "sourceZip": {
+    "status": "ok",
+    "lastSuccessAt": "2026-12-11T12:05:02.599Z",
+    "assets": [
+      {
+        "id": 863601344,
+        "releaseId": 477649813,
+        "tag": "desktop-v2.2.1-2026121102",
+        "name": "RUOK-source.zip",
+        "firstObservedAt": "2026-12-11T12:05:02.599Z",
+        "firstObservedCount": 2,
+        "lastObservedAt": "2026-12-11T12:05:02.599Z",
+        "lastCount": 2,
+        "active": true,
+        "absentSince": null
+      },
+      {
+        "id": 864018637,
+        "releaseId": 477749809,
+        "tag": "desktop-v2.2.1-2026121103",
+        "name": "RUOK-source.zip",
+        "firstObservedAt": "2026-12-11T12:05:02.599Z",
+        "firstObservedCount": 1,
+        "lastObservedAt": "2026-12-11T12:05:02.599Z",
+        "lastCount": 1,
+        "active": true,
+        "absentSince": null
+      }
+    ],
+    "intervals": [
+      {
+        "from": null,
+        "to": "2026-12-11T12:05:02.599Z",
+        "increase": 0,
+        "firstSeenBaseline": 3,
+        "correction": 0,
+        "kind": "first-baseline",
+        "utcDate": null,
+        "changes": [
+          {
+            "assetId": 863601344,
+            "from": null,
+            "to": "2026-12-11T12:05:02.599Z",
+            "increase": 0,
+            "baseline": 2,
+            "correction": 0
+          },
+          {
+            "assetId": 864018637,
+            "from": null,
+            "to": "2026-12-11T12:05:02.599Z",
+            "increase": 0,
+            "baseline": 1,
+            "correction": 0
+          }
+        ]
+      }
+    ],
+    "attemptedAt": "2026-12-11T12:05:02.599Z",
+    "lastSnapshot": "[{\"id\":863601344,\"releaseId\":477649813,\"tag\":\"desktop-v2.2.1-2026121102\",\"name\":\"RUOK-source.zip\",\"downloadCount\":2},{\"id\":864018637,\"releaseId\":477749809,\"tag\":\"desktop-v2.2.1-2026121103\",\"name\":\"RUOK-source.zip\",\"downloadCount\":1}]"
+  },
+  "lastCollectedAt": "2026-12-11T12:05:02.599Z",
+  "automaticSourceArchiveDownloads": null
+}
