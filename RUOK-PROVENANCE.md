@@ -195,8 +195,18 @@ RUOK 是 OpenTake Standard 的修改版本，按 AGPL-3.0-only 分发。原始�
 ## 7. 2026-12-10 断链记录
 
 - **发布身份收敛**：`desktop/release-contract.cjs` 新增 `PACKAGE_NAME`、`SOURCE_ZIP_NAME`、`SOURCE_ARCHIVE_PREFIX`、`RELEASE_TITLE`。`scripts/prepare-source-release.mjs`、`publish-source-release.mjs`、`prepare-desktop-release.mjs`、`repository-stats.mjs` 改为从该常量取值，不再硬编码上游仓库、上游包名、`OpenTake-Standard-source.zip` 与 `opentake-standard/` 归档前缀。
-- **工作流**：`desktop-release.yml`、`mac-intel-release.yml`、`repository-stats.yml` 的触发条件改为 `amxile0316/ruok`；源码包解压路径、草稿标题与 Intel 产物路径改为 RUOK。
+- **工作流**：`desktop-release.yml`、`mac-intel-release.yml`（后于第 8 节移除）、`repository-stats.yml` 的触发条件改为 `amxile0316/ruok`；源码包解压路径、草稿标题与 Intel 产物路径改为 RUOK。
 - **版本字段**：`desktop/windows-version.json` 增加 `appVersion`，`upstreamVersion` 恢复为与 `upstreamCommit` 一致的 1.1.0；`desktop/windows-source.cjs` 与 `desktop-release.yml` 改用 `appVersion` 校验应用版本。
 - **验证**：端到端生成 `RUOK-source.zip`（归档前缀 `ruok/`，更新地址指向本仓库）。scripts 测试 6 个文件全绿，`prepare-source-release` 2 项因本机缺 `unzip` 未执行；desktop 测试 16/19 文件通过，3 个失败均为缺 `node_modules`。
-- **文档**：README 与 AGENTS.md 改写为 Windows x64 独立仓库说明；1.1.x 上游发布说明、交接文档与 `BUILD-MACOS.md` 加注为基线历史资料。SDK 构建、签名与更新服务不在本次范围内。
+- **文档**：README 与 AGENTS.md 改写为 Windows x64 独立仓库说明；1.1.x 上游发布说明与交接文档加注为基线历史资料。SDK 构建、签名与更新服务不在本次范围内。`BUILD-MACOS.md` 后于第 8 节随 macOS 支持一并移除。
 - **FFmpeg 运行时替换**：`WINDOWS-RUNTIME-LOCK.json` 原先锁定的 `ffmpeg-n8.1.3-36-ge22a4510c9` 发布已被上游删除（`FFmpeg-Builds/FFmpeg-Builds` 与 `BtbN/FFmpeg-Builds` 的 `autobuild-2026-11-19-12-39` 标签均返回 404），安装包无法按原锁构建。现改为 `ffmpeg-n8.1.2-34-g9b6c8969e0`（BtbN `autobuild-2026-07-31-14-10`，sha256 `c222a490…`，与 `vendor/openscreen-compositor/upstream.json` 使用的构建一致），并移除两条失效的源码归档条目（其对应的 `9b6c8969e0` 源码与 BtbN 配方归档已存在）。运行时仍为 LGPL 共享构建，许可与导出行为不变。
+
+## 8. 2026-12-11 macOS 支持收口
+
+本仓库只维护 Windows x64。CI 在 `macos-15` 与 `macos-15-intel` 上的作业长期失败，且没有可交付的 macOS 验收，因此移除 macOS 专属发布路径。
+
+- **删除文件**：`.github/workflows/mac-intel-release.yml`、`scripts/prepare-mac-intel-release.mjs`、`scripts/publish-mac-intel-draft.mjs`、`scripts/mac-intel-release.test.mjs`、`BUILD-MACOS.md`。
+- **`compatibility.yml`**：更名为 `Windows compatibility`，矩阵只保留 `windows-2025`，删除 `brew install ffmpeg`、macOS 候选回执、候选 DMG 构建与 DMG artifact 上传四个 macOS 步骤。其余检查（`typecheck`、`npm test`、`test:release`、UI 构建）不变。
+- **`desktop-release.yml`**：构建矩阵删除 `macos-15`、`macos-15-intel` 两项，仅保留 `windows-2025`。
+- **保留项（属共享代码，删除会牵连 Windows 链路，未改）**：`desktop/mac-update-manifest.cjs`（被 `server/standard/client-update.ts` 与 `scripts/prepare-desktop-release.mjs` 引用）、`desktop/build-mac-installer.mjs`（被 `desktop/build-installer.mjs` 动态引用）、`desktop/release-contract.cjs` 的 `macIntelTag`/`macSourceTag`、`public/ruok.icns` 与 `desktop/standard-entitlements.plist`（图标生成与本地签名检查共用）、`server/editor/jianying/portable/import-mac.js`（剪映草稿便携导入按平台选择）、`server/test-support/macos-1.1.0-encoding.json`（1.1.0 兼容性回归夹具）。
+- **vendor 边界未动**：`vendor/openscreen` 与 `vendor/adu` 内的 macOS 源码属于上游整包，按 vendor 原样保留，不视为本仓库的 macOS 支持。
