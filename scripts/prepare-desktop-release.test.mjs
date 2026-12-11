@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {prepareDesktopRelease} from './prepare-desktop-release.mjs';
-import {macInstallerPlan} from '../desktop/build-mac-installer.mjs';
 import release from '../desktop/release-contract.cjs';
 const metadata=JSON.parse(fs.readFileSync(new URL('../desktop/windows-version.json',import.meta.url),'utf8'));
 const pkg=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8'));
@@ -18,35 +17,30 @@ function fixture(){
  fs.writeFileSync(path.join(source,'source-release.json'),JSON.stringify({repository:release.REPOSITORY,commit,version,tag,filename,bytes:zip.length,sha256:sha(zip)}));
  fs.writeFileSync(path.join(source,'upgrade.json'),'{}');
  const receipts=[];
- for(const [platform,arch,name] of [['darwin','arm64',`RUOK-${version}-mac-arm64.dmg`],['darwin','x64',`RUOK-${version}-mac-x64.dmg`],['win32','x64',`RUOK-Setup-${version}-x64.exe`]]){
+ for(const [platform,arch,name] of [['win32','x64',`RUOK-Setup-${version}-x64.exe`]]){
   const bytes=Buffer.from(platform+' fixture'),receipt={schemaVersion:1,repository:release.REPOSITORY,commit,version,tag,desktopBuild:metadata.windowsBuild,modified:false,platform,arch,filename:name,bytes:bytes.length,sha256:sha(bytes)};
   fs.writeFileSync(path.join(artifacts,name),bytes);fs.writeFileSync(path.join(artifacts,name+'.build.json'),JSON.stringify(receipt));receipts.push(receipt);
  }
  return {root,source,artifacts,out,commit,receipts,cleanup:()=>fs.rmSync(root,{recursive:true,force:true})};
 }
-test('combined release contains three installers, source, official update feed and checksums',async()=>{
+test('release contains the Windows installer, source, update feed and checksums',async()=>{
  const f=fixture(),version=pkg.version;try{
   const result=await prepareDesktopRelease(f);assert.equal(result.tag,release.desktopTag(version,metadata.windowsBuild));
   const feed=JSON.parse(fs.readFileSync(path.join(f.out,'windows-update.json'),'utf8'));
   assert.equal(feed.url,`https://github.com/${release.REPOSITORY}/releases/download/${result.tag}/RUOK-Setup-${version}-x64.exe`);
   assert.equal(feed.windowsBuild,metadata.windowsBuild);
-  assert.match(feed.notes,/一键更新/);assert.match(feed.notes,/mac-x64\.dmg/);assert.match(feed.notes,/mac-arm64\.dmg/);assert.match(feed.notes,/x64\.exe/);assert.match(feed.notes,/仍要打开/);assert.match(feed.notes,/仍要运行/);assert.doesNotMatch(feed.notes,/发布负责人|候选安装包验收|最终 QA/);
-  const macFeed=JSON.parse(fs.readFileSync(path.join(f.out,'mac-update.json'),'utf8'));assert.equal(macFeed.version,version);assert.equal(macFeed.desktopBuild,metadata.windowsBuild);assert.equal(macFeed.platform,'darwin');assert.equal(macFeed.tag,undefined);
-  for(const arch of ['arm64','x64']){const r=f.receipts.find(x=>x.platform==='darwin'&&x.arch===arch);assert.deepEqual(macFeed.installers[arch],{url:`https://github.com/${release.REPOSITORY}/releases/download/${result.tag}/RUOK-${version}-mac-${arch}.dmg`,sha256:r.sha256,size:r.bytes})}
+  assert.match(feed.notes,/仍要运行/);assert.match(feed.notes,/未签名/);assert.doesNotMatch(feed.notes,/mac-arm64|mac-x64|OpenTake/);
+  assert.equal(fs.existsSync(path.join(f.out,'mac-update.json')),false);
   for(const line of fs.readFileSync(path.join(f.out,'SHA256SUMS.txt'),'utf8').trim().split('\n')){const [hash,name]=line.split('  ');assert.equal(sha(fs.readFileSync(path.join(f.out,name))),hash,name)}
   await assert.rejects(prepareDesktopRelease(f),/replace/);
  }finally{f.cleanup();}
 });
 test('mixed commits, dirty builds, foreign repositories, wrong platforms and tampered installers cannot form a release',async()=>{
- for(const mutation of [{commit:'b'.repeat(40)},{modified:true},{repository:'steven90s/opentake-standard'},{platform:'win32'},{desktopBuild:1}]){
+ for(const mutation of [{commit:'b'.repeat(40)},{modified:true},{repository:'steven90s/opentake-standard'},{platform:'darwin'},{arch:'arm64'},{desktopBuild:1}]){
   const f=fixture();try{const receipt={...f.receipts[0],...mutation};fs.writeFileSync(path.join(f.artifacts,receipt.filename+'.build.json'),JSON.stringify(receipt));await assert.rejects(prepareDesktopRelease(f),/Installer identity/);assert.equal(fs.existsSync(f.out),false)}finally{f.cleanup()}
  }
- const f=fixture();try{fs.writeFileSync(path.join(f.artifacts,f.receipts[1].filename),'different');await assert.rejects(prepareDesktopRelease(f),/checksum/);assert.equal(fs.existsSync(f.out),false)}finally{f.cleanup()}
+ const f=fixture();try{fs.writeFileSync(path.join(f.artifacts,f.receipts[0].filename),'different');await assert.rejects(prepareDesktopRelease(f),/checksum/);assert.equal(fs.existsSync(f.out),false)}finally{f.cleanup()}
 });
-test('Mac artifact plan retains Apple Silicon support and app version and adds Intel support',()=>{
- const root=path.resolve('fixture');const plan=macInstallerPlan(root,pkg.version,'arm64');
- assert.equal(plan.app,path.join(root,'release/mac-arm64/RUOK.app'));assert.equal(path.basename(plan.installer),`RUOK-${pkg.version}-mac-arm64.dmg`);
- assert.equal(path.basename(macInstallerPlan(root,pkg.version,'x64').installer),`RUOK-${pkg.version}-mac-x64.dmg`);
- assert.throws(()=>macInstallerPlan(root,pkg.version,'ia32'));
+test('release tags reject malformed versions and builds',()=>{
  assert.throws(()=>release.desktopTag('1.1.2-beta',1),/Invalid/);assert.throws(()=>release.desktopTag('1.1.3',1.5),/Invalid/);
 });

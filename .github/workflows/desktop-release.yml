@@ -1,4 +1,4 @@
-name: Build desktop installers and prepare release draft
+﻿name: Build desktop installers and prepare release draft
 on:
   workflow_dispatch:
 permissions:
@@ -94,9 +94,6 @@ jobs:
       - name: Prepare the locked Electron binary
         run: node node_modules/electron/install.js
       - run: npx --no-install playwright-core install chromium
-      - name: Install macOS media test tools
-        if: runner.os == 'macOS'
-        run: brew install ffmpeg
       - name: Prepare locked Windows media test tools
         if: runner.os == 'Windows'
         run: node scripts/prepare-ci-media.mjs
@@ -104,9 +101,6 @@ jobs:
         with:
           name: desktop-source
           path: release/source
-      - name: Use the verified official source receipt on macOS
-        if: runner.os == 'macOS'
-        run: unzip -p release/source/RUOK-source.zip ruok/release-source.json > release-source.json
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:release
@@ -153,5 +147,5 @@ jobs:
           import {findReleaseByTag} from './scripts/publish-source-release.mjs';
           if(findReleaseByTag(process.env.GITHUB_REPOSITORY,process.env.RELEASE_TAG))throw Error('Release/draft already exists; refusing replacement');
           NODE
-          gh release create "$RELEASE_TAG" release/bundle/* --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "RUOK $APP_VERSION macOS and Windows" --notes-file release/bundle/release-notes.md --draft
+          gh release create "$RELEASE_TAG" release/bundle/* --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "RUOK $APP_VERSION" --notes-file release/bundle/release-notes.md --draft
           echo 'Draft created. Complete the handoff acceptance checks before publishing it as Latest.' >> "$GITHUB_STEP_SUMMARY"

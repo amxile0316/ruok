@@ -5,7 +5,6 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import release from '../desktop/release-contract.cjs';
 import windows from '../desktop/windows-update-manifest.cjs';
-import mac from '../desktop/mac-update-manifest.cjs';
 export async function prepareDesktopRelease({source,artifacts,out,commit}){
  if(!/^[a-f0-9]{40}$/.test(commit||''))throw Error('A full reviewed main commit is required');
  const manifest=JSON.parse(fs.readFileSync(path.join(source,'source-release.json'),'utf8'));
@@ -16,7 +15,7 @@ export async function prepareDesktopRelease({source,artifacts,out,commit}){
  const zip=path.join(source,manifest.filename);
  if(await release.fileSha256(zip)!==manifest.sha256||fs.statSync(zip).size!==manifest.bytes||fs.readFileSync(zip+'.sha256','utf8')!==`${manifest.sha256}  ${manifest.filename}\n`)throw Error('Source checksum differs');
  const receipts=[];
- for(const [platform,arch,name] of [['darwin','arm64',`RUOK-${version}-mac-arm64.dmg`],['darwin','x64',`RUOK-${version}-mac-x64.dmg`],['win32','x64',`RUOK-Setup-${version}-x64.exe`]]){
+ for(const [platform,arch,name] of [['win32','x64',`RUOK-Setup-${version}-x64.exe`]]){
   const file=path.join(artifacts,name),receipt=JSON.parse(fs.readFileSync(file+'.build.json','utf8'));
   if(receipt.schemaVersion!==1||receipt.repository!==release.REPOSITORY||receipt.commit!==commit||receipt.modified||receipt.version!==version||receipt.tag!==tag||receipt.platform!==platform||receipt.arch!==arch||receipt.filename!==name||release.desktopTag(version,receipt.desktopBuild)!==tag)throw Error('Installer identity differs: '+name);
   if(await release.fileSha256(file)!==receipt.sha256||fs.statSync(file).size!==receipt.bytes)throw Error('Installer checksum differs: '+name);
@@ -31,19 +30,21 @@ export async function prepareDesktopRelease({source,artifacts,out,commit}){
  const copy=(from,name)=>fs.copyFileSync(from,path.join(out,name),fs.constants.COPYFILE_EXCL);
  for(const name of [manifest.filename,manifest.filename+'.sha256','source-release.json','upgrade.json'])copy(path.join(source,name),name);
  for(const receipt of receipts){copy(path.join(artifacts,receipt.filename),receipt.filename);copy(path.join(artifacts,receipt.filename+'.build.json'),receipt.filename+'.build.json');}
- const notes=fs.readFileSync(new URL('../RELEASE-NOTES-1.1.3.md',import.meta.url),'utf8');
- fs.writeFileSync(path.join(out,'release-notes.md'),notes+`\n\n源码提交：${commit}\n发布标签：${tag}\n构建号：${win.desktopBuild}\n`);
+ const notes=`# RUOK ${version}（Windows x64，构建号 ${win.desktopBuild}）
+
+安装包：\`${win.filename}\`。
+
+双击 EXE 安装；若 SmartScreen 显示「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。安装包当前未签名，部分受管理电脑可能需要管理员允许。
+
+更新前请保存工程并退出应用，再安装新版。升级和卸载保留工程与配置。本仓库只维护 Windows x64，不再提供 macOS 安装包。
+`;
+ fs.writeFileSync(path.join(out,'release-notes.md'),notes+`\n源码提交：${commit}\n发布标签：${tag}\n构建号：${win.desktopBuild}\n`);
  const handoff=fileURLToPath(new URL('../RELEASE-HANDOFF-1.1.0.md',import.meta.url));
  copy(handoff,'RELEASE-HANDOFF-1.1.0.md');
  const windowsManifest=windows.windowsRelease({schemaVersion:1,product:'ruok',platform:'win32',arch:'x64',channel:'stable',version,windowsBuild:win.desktopBuild,revision:metadata.windowsRevision,notes:notes.slice(0,16000),url:`https://github.com/${release.REPOSITORY}/releases/download/${tag}/${win.filename}`,sha256:win.sha256,size:win.bytes});
  if(!windowsManifest)throw Error('Windows update manifest is invalid');
  fs.writeFileSync(path.join(out,'windows-update.json'),JSON.stringify(windowsManifest,null,2)+'\n');
- // Mac clients read this from the latest release; both chips must be present and match their receipts.
- const macInstallers=Object.fromEntries(receipts.filter(receipt=>receipt.platform==='darwin').map(receipt=>[receipt.arch,{url:`https://github.com/${release.REPOSITORY}/releases/download/${tag}/${receipt.filename}`,sha256:receipt.sha256,size:receipt.bytes}]));
- const macManifest=mac.macRelease({schemaVersion:1,product:'ruok',platform:'darwin',channel:'stable',version,desktopBuild:win.desktopBuild,notes:notes.slice(0,16000),installers:macInstallers});
- if(!macManifest)throw Error('Mac update manifest is invalid');
- const {tag:_tag,...macFeed}=macManifest;
- fs.writeFileSync(path.join(out,'mac-update.json'),JSON.stringify(macFeed,null,2)+'\n');
+ // Windows-only channel: no macOS update feed is produced.
  fs.writeFileSync(path.join(out,'desktop-release.json'),JSON.stringify({schemaVersion:1,repository:release.REPOSITORY,version,tag,commit,desktopBuild:win.desktopBuild,installers:receipts,publicationStatus:'prepared-not-published'},null,2)+'\n');
  const lines=[];for(const name of fs.readdirSync(out).sort())lines.push(`${await release.fileSha256(path.join(out,name))}  ${name}`);
  fs.writeFileSync(path.join(out,'SHA256SUMS.txt'),lines.join('\n')+'\n');
