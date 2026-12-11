@@ -133,6 +133,7 @@ JSON、Markdown、二进制资源等无法安全插入注释的文件，以本�
 - `server/talk-place.ts`：`/api/talk/asr`（状态 / 下载模型 / 转写）并入口播路由。
 - `src/talk/talk-api.ts`、`src/talk/TalkPage.tsx`：口播页新增「从素材转写逐字稿」、模型下载进度、缺引擎/缺模型时的明确提示；转写结果是 SRT，直接进原有拆句流程。
 - 实测（本机 2.2.1 安装包的引擎）：Huihui 合成中文语音 7.7 秒 → 2 句 SRT，转写 8.9 秒；184.6 秒素材切两块 → 49 句，时间轴连续到 03:05。
+- 模型改为随安装包内置（构建号 `2026121103` 起）：`WINDOWS-RUNTIME-LOCK.json` 的 `runtimeFiles` 增加 `asr/whisper-ggml/ggml-small-q8_0.bin`（pinned 提交 + SHA-256），`desktop/bundled-runtimes.cjs` 的 `RUNTIME_LAYOUT` 增加 `asr` 并要求它存在，安装后通过 `RUOK_WHISPER_MODEL` 指给服务端。服务端解析顺序为「内置 → 本机缓存」，内置存在时下载入口直接算就绪；保留下载路径是为了源码运行和模型被删后的兜底。安装包体积由约 625 MB 增至约 890 MB，换来装完即可离线转写。
 
 ## 3. 验证记录
 

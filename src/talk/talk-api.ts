@@ -52,6 +52,7 @@ export type TalkAsrStatus = {
   engine: boolean
   enginePath: string | null
   model: boolean
+  modelSource: 'bundled' | 'cache' | 'none'
   modelPath: string
   modelBytes: number
   modelTotal: number

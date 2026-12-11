@@ -255,7 +255,7 @@ export default function TalkPage() {
             {asr?.download.state === 'downloading' && (
               <span className="talk-hint">模型下载中 {Math.floor((asr.download.received / Math.max(1, asr.download.total)) * 100)}%（{Math.round(asr.download.received / 1048576)} / {Math.round(asr.download.total / 1048576)} MB）</span>
             )}
-            {asr?.model && !asrBusy && <span className="talk-hint">识别在本机做：素材只在本机读，不上传。</span>}
+            {asr?.model && !asrBusy && <span className="talk-hint">{asr.modelSource === 'bundled' ? '模型随安装包内置，识别全在本机，素材不上传。' : '识别在本机做：素材只在本机读，不上传。'}</span>}
           </div>
           {asrError && <p className="talk-error" role="alert">{asrError}</p>}
           {asrNotice && <p className="talk-hint">{asrNotice}</p>}

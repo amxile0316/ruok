@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  MODEL_FILE,asrModelDir,asrModelPath,asrStatus,chunkPlan,CHUNK_SECONDS,segmentsToSentences,whisperBinary,whisperBinaryCandidates,
+  MODEL_FILE,asrActiveModel,asrModelDir,asrModelPath,asrStatus,chunkPlan,CHUNK_SECONDS,segmentsToSentences,startModelDownload,whisperBinary,whisperBinaryCandidates,
 } from './talk-asr.ts';
 
 test('引擎候选按 环境变量 → 安装包运行库 的顺序排，且去重', () => {
@@ -31,12 +31,32 @@ test('模型目录跟着 OpenScreen 的 profile 走，可用 RUOK_ASR_DIR 覆盖
 test('状态把「引擎在不在」「模型下没下」分开报，模型没下时给出总量', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'ruok-asr-status-'));
   try {
-    const status = asrStatus({RUOK_ASR_DIR: dir,RUOK_WHISPER_BIN: path.join(dir,'missing.exe')});
+    const status = asrStatus({RUOK_ASR_DIR: dir,RUOK_WHISPER_BIN: path.join(dir,'missing.exe'),RUOK_WHISPER_MODEL: path.join(dir,'missing.bin')});
     assert.equal(status.engine,false);
     assert.equal(status.model,false);
+    assert.equal(status.modelSource,'none');
     assert.equal(status.modelBytes,0);
     assert.ok(status.modelTotal > 0);
     assert.equal(status.download.state,'idle');
+  } finally { fs.rmSync(dir,{recursive: true,force: true}) }
+});
+
+test('内置模型优先于下载缓存，缺失时回落到缓存路径', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'ruok-asr-bundled-'));
+  try {
+    const bundled = path.join(dir,'bundled.bin');
+    fs.writeFileSync(bundled,'ggml');
+    const env = {RUOK_ASR_DIR: path.join(dir,'cache'),RUOK_WHISPER_MODEL: bundled};
+    const active = asrActiveModel(env);
+    assert.equal(active.source,'bundled');
+    assert.equal(active.path,bundled);
+    assert.equal(asrStatus(env).modelSource,'bundled');
+    // 内置模型在，下载直接被跳过
+    assert.equal(startModelDownload(env).state,'ready');
+    // 内置文件被删掉后回落到缓存目录，且还没下载时是 none
+    fs.rmSync(bundled);
+    assert.equal(asrActiveModel(env).source,'none');
+    assert.equal(asrActiveModel(env).path,path.join(dir,'cache','whisper-ggml',MODEL_FILE));
   } finally { fs.rmSync(dir,{recursive: true,force: true}) }
 });
 

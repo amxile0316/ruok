@@ -11,8 +11,7 @@ import fs from 'node:fs';
 import {createServer} from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {pipeline} from 'node:stream/promises';
-import {createReadStream,createWriteStream} from 'node:fs';
+import {createWriteStream} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import type {IncomingMessage,ServerResponse} from 'node:http';
@@ -63,8 +62,29 @@ export function asrModelDir(env: NodeJS.ProcessEnv = process.env): string {
   return profile ? path.join(profile,'stt-models') : path.join(REPO_ROOT,'.build','asr-models');
 }
 
+/** 下载落点（也是没内置模型时的读取位置）。 */
 export function asrModelPath(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(asrModelDir(env),'whisper-ggml',MODEL_FILE);
+}
+
+/** 随安装包一起装进来的模型：装好就能转写，不需要联网。 */
+export function bundledModelPath(env: NodeJS.ProcessEnv = process.env): string | null {
+  const candidates = [
+    ...(env.RUOK_WHISPER_MODEL ? [env.RUOK_WHISPER_MODEL] : []),
+    path.join(REPO_ROOT,'..','runtime-payload','asr','whisper-ggml',MODEL_FILE),
+  ];
+  for (const candidate of candidates) {
+    if (modelBytesAt(candidate) > 0) return candidate;
+  }
+  return null;
+}
+
+/** 转写实际用哪份模型：内置优先，其次才是下载到本地的。 */
+export function asrActiveModel(env: NodeJS.ProcessEnv = process.env): {path: string; source: 'bundled' | 'cache' | 'none'} {
+  const bundled = bundledModelPath(env);
+  if (bundled) return {path: bundled,source: 'bundled'};
+  const cached = asrModelPath(env);
+  return modelBytesAt(cached) > 0 ? {path: cached,source: 'cache'} : {path: cached,source: 'none'};
 }
 
 export type AsrDownload = {state: 'idle' | 'downloading' | 'ready' | 'error'; received: number; total: number; error: string | null};
@@ -72,6 +92,8 @@ export type AsrStatus = {
   engine: boolean;
   enginePath: string | null;
   model: boolean;
+  /** bundled = 随安装包内置；cache = 之前下载到本机；none = 还没有。 */
+  modelSource: 'bundled' | 'cache' | 'none';
   modelPath: string;
   modelBytes: number;
   modelTotal: number;
@@ -86,24 +108,20 @@ function modelBytesAt(file: string): number {
 
 export function asrStatus(env: NodeJS.ProcessEnv = process.env): AsrStatus {
   const binary = whisperBinary(env);
-  const modelPath = asrModelPath(env);
-  const bytes = modelBytesAt(modelPath);
+  const active = asrActiveModel(env);
   return {
     engine: Boolean(binary), enginePath: binary,
-    model: bytes > 0, modelPath, modelBytes: bytes, modelTotal: MODEL_BYTES,
+    model: active.source !== 'none', modelSource: active.source,
+    modelPath: active.path, modelBytes: modelBytesAt(active.path), modelTotal: MODEL_BYTES,
     download: {...download},
   };
 }
 
-async function sha256Of(file: string): Promise<string> {
-  const hash = crypto.createHash('sha256');
-  await pipeline(createReadStream(file),hash);
-  return hash.digest('hex');
-}
-
-/** 下载模型。已经在下的不重复启动；下完当场校验摘要，对不上就删掉重来。 */
+/** 下载模型。已经在下的不重复启动；内置模型直接算就绪。下完校验摘要，对不上就删掉重来。 */
 export function startModelDownload(env: NodeJS.ProcessEnv = process.env): AsrDownload {
   if (download.state === 'downloading') return {...download};
+  const bundled = bundledModelPath(env);
+  if (bundled) { download.state = 'ready'; download.received = modelBytesAt(bundled); return {...download} }
   const target = asrModelPath(env);
   if (modelBytesAt(target) > 0) { download.state = 'ready'; download.received = modelBytesAt(target); return {...download} }
   download.state = 'downloading'; download.received = 0; download.total = MODEL_BYTES; download.error = null;
@@ -272,8 +290,9 @@ export type TalkTranscribeResult = {srt: string; text: string; duration: number;
 export async function transcribeMedia(input: string): Promise<TalkTranscribeResult> {
   const binary = whisperBinary();
   if (!binary) throw Object.assign(new Error('本机找不到语音引擎：只有安装版内置了 whisper，源码运行需要先准备运行库'),{status: 503});
-  const modelPath = asrModelPath();
-  if (modelBytesAt(modelPath) <= 0) throw Object.assign(new Error('还没下载语音模型（约 264 MB）'),{status: 409,needModel: true});
+  const active = asrActiveModel();
+  if (active.source === 'none') throw Object.assign(new Error('还没下载语音模型（约 264 MB）'),{status: 409,needModel: true});
+  const modelPath = active.path;
   const work = fs.mkdtempSync(path.join(os.tmpdir(),'ruok-asr-'));
   try {
     const wav = path.join(work,'source.wav');

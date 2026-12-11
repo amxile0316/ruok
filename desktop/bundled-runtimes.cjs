@@ -9,6 +9,8 @@ const RUNTIME_LAYOUT=Object.freeze({
  chromium:'browsers/chromium_headless_shell-1243/chrome-headless-shell-win64/chrome-headless-shell.exe',
  headless:'browsers/chromium_headless_shell-1243/chrome-headless-shell-win64/chrome-headless-shell.exe',
  codex:'codex/vendor/x86_64-pc-windows-msvc/bin/codex.exe',
+ // 口播转写用的 whisper 模型，跟着运行库一起装，转写不再需要联网下载。
+ asr:'asr/whisper-ggml/ggml-small-q8_0.bin',
 });
 function bundledRuntimeEnvironment(input,resources){
  const root=path.join(resources,'runtimes');
@@ -29,6 +31,7 @@ function bundledRuntimeEnvironment(input,resources){
  env.PLAYWRIGHT_BROWSERS_PATH ||= path.join(root,'browsers');
  env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ||= files.chromium;
  env.LINKREADER_CODEX_EXECUTABLE ||= files.codex;
+ env.RUOK_WHISPER_MODEL ||= files.asr;
  // Keep code and caches app-local; neither the system PATH nor user Python configuration is edited.
  return environmentWithPath(env,[path.dirname(files.ffmpeg),path.dirname(files.python),path.dirname(files.codex),path.join(root,'codex/vendor/x86_64-pc-windows-msvc/codex-path'),environmentPath(env)].filter(Boolean).join(path.delimiter));
 }

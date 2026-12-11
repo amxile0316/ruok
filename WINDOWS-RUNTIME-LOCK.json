@@ -130,6 +130,7 @@
     }
   ],
   "runtimeFiles": [
+    {"file":"ggml-small-q8_0.bin","target":"asr/whisper-ggml/ggml-small-q8_0.bin","url":"https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q8_0.bin","sha256":"49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f"},
     {"file":"codex-LICENSE","target":"codex/LICENSE","url":"https://raw.githubusercontent.com/openai/codex/rust-v0.165.0/LICENSE","sha256":"d17f227e4df5da1600391338865ce0f3055211760a36688f816941d58232d8dc"},
     {"file":"codex-NOTICE","target":"codex/NOTICE","url":"https://raw.githubusercontent.com/openai/codex/rust-v0.165.0/NOTICE","sha256":"9d71575ecfd9a843fc1677b0efb08053c6ba9fd686a0de1a6f5382fd3c220915"}
   ],
