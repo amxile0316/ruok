@@ -166,6 +166,13 @@ export const errorText = (error: unknown) => (error instanceof Error ? error.mes
 /** The layered editor (a version with tracks): page host, the style's text presets, the tracks and the person's edits. */
 /** fonts: the faces the presets name that this machine has; url is a path on the version's page host (/_fonts/…). */
 export type TextPresets = { presets: Record<string, Record<string, unknown>>; all?: Record<string, Record<string, unknown>>; finishes: string[]; fonts: { family: string; url: string; style: string; weight: string }[] }
+/** 内置智能体改一版（server/general/inline-agent.ts）：模型直接改文字与时间，全部步骤成功才写回这一版的 edited.json。 */
+export type InlineAgentStep = { step: number; tool: string; args: unknown; ok: boolean; error?: string }
+export type InlineAgentResult = {
+  summary: string; changed: string[]; steps: InlineAgentStep[]
+  usage: { prompt_tokens: number; completion_tokens: number }
+  revisionBefore: number; revisionAfter: number
+}
 let hostPort: Promise<number> | undefined
 export const generalEditorApi = {
   pageHostPort: () => (hostPort ??= call<{ port: number }>('/page-host').then(r => r.port, error => { hostPort = undefined; throw error })),
@@ -181,6 +188,8 @@ export const generalEditorApi = {
     return { layers: await original.json() as GeneralLayers, edited: false }
   },
   saveEdited: (id: string, n: number, layers: GeneralLayers) => call<{ saved: boolean; at: string }>(`${projectPath(id)}/versions/${n}/edited`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(layers) }),
+  /** 让智能体改：一句话交给已接通的 API 密钥，模型直接改这一版的文字与时间（写到 edited.json）；maxChars 是每条文字的字数上限 */
+  inlineAgent: (id: string, prompt: string, maxChars?: number) => post<InlineAgentResult>(`${projectPath(id)}/inline-agent`, maxChars === undefined ? { prompt } : { prompt, maxChars }),
   /** Export version n with the person's edits (edited.json, else the agent's layers): a finished film or a 剪映 draft. Progress arrives as project.exportTask. */
   export: (id: string, n: number, format: 'mp4' | 'jianying', settings?:ExportSettings) => call<GeneralExport>(`${projectPath(id)}/versions/${n}/export`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ format, settings }) }),
   exportCapabilities: (id:string,n:number) => call<ExportCapabilities & {canvas:{width:number;height:number;fps:number}}>(`${projectPath(id)}/exports/capabilities?version=${n}`),

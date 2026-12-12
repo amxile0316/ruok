@@ -139,6 +139,16 @@ export async function handleGeneralApi(req: IncomingMessage, res: ServerResponse
     if (action === 'versions' && parts[4] === 'edited' && parts.length === 5 && method === 'PUT') return ok(res, saveEdited(id, Number(parts[3]), await bodyJson(req, 32 * 1024 * 1024)));
     if (action === 'media' && method === 'POST' && parts.length === 3) return ok(res, await addMedia(req, id), 201);
     if (action === 'media' && method === 'DELETE' && parts.length === 4) return ok(res, removeMedia(id, parts[3]));
+    // 内置智能体：用 API 密钥（chat 协议）直接改这一版的时间线；改不动就不写盘
+    if (action === 'inline-agent' && method === 'POST' && parts.length === 3) {
+      const body = await bodyJson(req);
+      const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+      if (!prompt || prompt.length > 2000) return sendJson(res, 400, { ok: false, error: '指令需为 1–2000 个字符' });
+      const maxChars = body.maxChars === undefined ? undefined : Number(body.maxChars);
+      if (maxChars !== undefined && (!Number.isSafeInteger(maxChars) || maxChars < 1 || maxChars > 5000)) return sendJson(res, 400, { ok: false, error: '字数上限需为 1–5000 的整数' });
+      const { runInlineAgent } = await import('./inline-agent.ts');
+      return ok(res, await runInlineAgent({ projectId: id, prompt, maxChars }));
+    }
     if (method !== 'POST' || parts.length !== 3) return sendJson(res, 404, { ok: false, error: '接口不存在' });
     if (action === 'generate') { assertReady(findGeneral(id).project); return ok(res, startFirst(id, { request: true, tools:await requireCreationTools(findGeneral(id).project.agent) })); }
     if (action === 'stop') return ok(res, stopRun(id));

@@ -422,6 +422,25 @@ html[data-ui-theme=warm] .ge-play { background:#232323;color:#e5e5e5; }
 .ge-edits li { display:flex;align-items:center;gap:8px;font-size:12px; }
 .ge-edits b { flex:1;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .ge-edits button { height:24px;padding:0 8px;border-radius:6px;border:1px solid var(--studio-line);background:transparent;color:var(--studio-muted);font-size:11.5px;cursor:pointer; }
+/* 让智能体改 (GeneralInlineAgent): 收在右侧面板顶上的一条，展开是输入框和它做过的每一步 */
+.ge-ia { flex:none;display:flex;flex-direction:column;gap:8px;padding:8px 12px 10px;border-bottom:1px solid var(--studio-line); }
+.ge-ia-fold { display:flex;align-items:center;gap:6px;width:100%;height:30px;padding:0 10px;border-radius:7px;border:1px solid var(--studio-line);background:transparent;color:var(--studio-ink);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;text-align:left; }
+.ge-ia-fold:hover { background:color-mix(in srgb,var(--studio-ink) 6%,transparent); }
+.ge-ia-fold svg { width:14px;height:14px;flex:none; }
+.ge-ia-fold svg:last-child { margin-left:auto;color:var(--studio-muted);transition:transform var(--rk-dur-2,180ms) ease; }
+.ge-ia-fold[aria-expanded=true] svg:last-child { transform:rotate(180deg); }
+.ge-ia-body { display:flex;flex-direction:column;gap:10px;max-height:46vh;overflow-y:auto; }
+.ge-ia-num { width:100%;height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--studio-line);background:color-mix(in srgb,var(--studio-ink) 4%,transparent);color:var(--studio-ink);font:inherit;font-size:13px; }
+.ge-ia .ge-insp-btn:disabled { opacity:.45;cursor:default; }
+.ge-ia-error { margin:0;font-size:12px;line-height:1.55;color:var(--studio-danger,#ff6b60);overflow-wrap:anywhere; }
+.ge-ia-result { display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:8px;border:1px solid var(--studio-line);background:color-mix(in srgb,var(--studio-ink) 3%,transparent); }
+.ge-ia-summary { margin:0;font-size:12.5px;line-height:1.6;color:var(--studio-ink);overflow-wrap:anywhere; }
+.ge-ia-steps { display:flex;flex-direction:column;gap:5px;margin:0;padding:0;list-style:none; }
+.ge-ia-steps li { display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-size:11.5px;color:var(--studio-muted); }
+.ge-ia-steps b { font-weight:600;color:var(--studio-ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere; }
+.ge-ia-steps li[data-failed] span { color:var(--studio-danger,#ff6b60); }
+.ge-ia-steps small { flex:1 0 100%;line-height:1.5;color:var(--studio-danger,#ff6b60);overflow-wrap:anywhere; }
+.ge-ia-usage { margin:0;font-size:11.5px;color:var(--studio-muted);font-variant-numeric:tabular-nums; }
 
 /* ---------- style picker on the preview (StylePicker.tsx; portalled to body, so colours are literal) ---------- */
 .ge-edit-surface { z-index:2; }

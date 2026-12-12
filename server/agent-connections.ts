@@ -380,3 +380,20 @@ export async function runConnectionText(id:ConnectionId,prompt:string,model?:str
  if(definition.protocol==='responses')return z.array(z.object({content:z.array(z.object({type:z.string(),text:z.string().optional()})).optional()})).parse(data.output).flatMap(item=>item.content??[]).filter(c=>c.type==='output_text').map(c=>c.text||'').join('');
  return z.object({choices:z.array(z.object({message:z.object({content:z.string()})})).min(1)}).parse(data).choices[0].message.content;
 }
+/** 工具对话：只走 chat 协议，工具由调用方（server/general/inline-agent.ts）执行，这里不碰文件、不解析工具调用。
+ *  不传 temperature：Kimi K2.7 只接受 1，传别的值会 400。 */
+export async function runConnectionToolTurn(id:ConnectionId,messages:unknown[],tools:unknown[],opts:{model?:string;signal?:AbortSignal;deps?:ConnectionDependencies}={}):Promise<{message:unknown;usage?:{prompt_tokens:number;completion_tokens:number}}>{
+ const deps=opts.deps??{};
+ assertAgentExecutionAllowed(id);const config=getConnectionConfig(id),definition=connectionDefinition(id);
+ if(definition.protocol!=='chat')throw Error('第一版内置智能体只支持 chat 协议接入');
+ if(config.mode!=='api'||!config.connected)throw Error('请先接通 API 密钥');
+ const selected=effectiveConnectionModel(id,opts.model);if(selected==='default')throw Error('服务没有声明默认模型，请在接入设置里选择模型');
+ if(opts.signal?.aborted)throw Error('任务已取消');
+ const body={model:selected,messages,tools};
+ const cancelled=new AbortController();const stop=onAgentDisabled(disabled=>{if(disabled===id)cancelled.abort()});
+ let data:Record<string,unknown>;try{assertAgentExecutionAllowed(id);data=await requestJson(id,'chat/completions',{...deps,timeoutMs:deps.timeoutMs??600000},body,opts.signal?AbortSignal.any([opts.signal,cancelled.signal]):cancelled.signal)}catch(error){if((error as {kind?:string})?.kind==='credentials')markAgentCredentialsRejected(id,'api',config.revision||0);throw error}finally{stop();}
+ if(opts.signal?.aborted)throw Error('任务已取消');
+ const parsed=z.object({choices:z.array(z.object({message:z.unknown()})).min(1),usage:z.object({prompt_tokens:z.number().optional(),completion_tokens:z.number().optional()}).optional()}).parse(data);
+ const usage=parsed.usage&&typeof parsed.usage.prompt_tokens==='number'&&typeof parsed.usage.completion_tokens==='number'?{prompt_tokens:parsed.usage.prompt_tokens,completion_tokens:parsed.usage.completion_tokens}:undefined;
+ return {message:parsed.choices[0].message,...(usage?{usage}:{})};
+}

@@ -22,6 +22,7 @@ import { mediaKindOf, styleNameOf } from './general-logic'
 import { GeneralPreview } from './GeneralPreview'
 import { type StageReference } from './GeneralStage'
 import { grabArea } from './frame-grab'
+import { GeneralInlineAgent } from './GeneralInlineAgent'
 import { Spinner } from './GeneralBits'
 // the left column's 素材 / 风格库 tabs are styled with the motion library's sheet (the 口播 editor loads it through that panel)
 import '@/studio/components/motion-library-panel.css'
@@ -69,15 +70,26 @@ function useEditedLayers(projectId: string, version: GeneralVersion) {
   // preview loads it again (words and moves apply live and need no reload)
   const [pageRevision, setPageRevision] = useState(0)
   const savedTiming = useRef<string>(undefined)
+  // 让智能体改 writes edited.json itself: re-reading the version is how this editor learns about it
+  const [reloads, setReloads] = useState(0)
   useEffect(() => {
     let alive = true
     // the page keys this editor by version, so a new version is a new editor
     generalEditorApi.layers(projectId, version.n, version.layersUrl!).then(
-      value => { if (alive) { if (value.layers?.engine === 'hyperframes') savedTiming.current = timingKey(value.layers); setState(value) } },
+      value => {
+        if (!alive) return
+        if (value.layers?.engine === 'hyperframes') {
+          const key = timingKey(value.layers)
+          // kept timing differs from what the page was loaded with: the preview loads the page again
+          if (savedTiming.current !== undefined && key !== savedTiming.current) setPageRevision(n => n + 1)
+          savedTiming.current = key
+        }
+        setState(value)
+      },
       failure => { if (alive) setState({ edited: false, error: errorText(failure) }) },
     )
     return () => { alive = false }
-  }, [projectId, version.n, version.layersUrl])
+  }, [projectId, version.n, version.layersUrl, reloads])
   const save = useCallback((layers: GeneralLayers) => {
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => {
@@ -111,7 +123,13 @@ function useEditedLayers(projectId: string, version: GeneralVersion) {
       return { ...current, layers: target, edited: true }
     })
   }, [save])
-  return { ...state, saving, pageRevision, commit, undo: () => step(true), redo: () => step(false) }
+  // reload: read the version again after 让智能体改 wrote edited.json; a pending save and the old history are dropped
+  const reload = useCallback(() => {
+    window.clearTimeout(timer.current)
+    history.current = { past: [], future: [] }
+    setReloads(n => n + 1)
+  }, [])
+  return { ...state, saving, pageRevision, commit, reload, undo: () => step(true), redo: () => step(false) }
 }
 
 /** A footage clip's source: another of the project's media, and which stretch of it plays (in-point slider). */
@@ -269,7 +287,7 @@ const withDrag = (layers: GeneralLayers, drag?: Drag): GeneralLayers => {
 }
 
 export function GeneralEditor({ project, version, style, chat, onAsk, onRedoSegment, onProject, onQuote, reference }: Props) {
-  const { layers, edited, error, saving, pageRevision, commit, undo, redo } = useEditedLayers(project.id, version)
+  const { layers, edited, error, saving, pageRevision, commit, undo, redo, reload } = useEditedLayers(project.id, version)
   const [time, setTime] = useState(0)
   // for 「当前播放头」 in the composer's @ menu
   useEffect(() => setGeneralPlayhead(time), [time])
@@ -528,6 +546,8 @@ export function GeneralEditor({ project, version, style, chat, onAsk, onRedoSegm
           <button className={tab === 'chat' ? 'active' : ''} aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}><MessageSquare /> 对话</button>
           <button className={tab === 'props' ? 'active' : ''} aria-pressed={tab === 'props'} onClick={() => setTab('props')}><SlidersHorizontal /> 属性</button>
         </nav>
+        {/* 让智能体改 sits above both tabs: it edits the whole version, like 属性 edits one clip */}
+        <GeneralInlineAgent projectId={project.id} onChanged={reload} />
         <div className="ge ge-insp-chat" hidden={tab !== 'chat'}>{chat}</div>
         {tab === 'props' && <ClipInspector key={selectedClip ?? ''} timeline={layers.timeline} clipId={selectedClip} presets={presets.presets} segments={layers.segments} media={project.inputs.media} layers={layers} speedable={speedable}
           onCommit={commit} onAsk={ask} onRedoSegment={redoSegment} onSplitSounds={splitSounds} />}
