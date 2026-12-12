@@ -9,8 +9,10 @@ import {ROSTER_AGENTS,rosterAgentStatus,isClaudeExecutable} from './agent-roster
 import {createAuthProbeCache,probeAcpAuthentication,probeAgentStatusCommand,type AuthProbeResult} from './agent-auth-probe.ts';
 import {agentSettingsFile,atomicAgentJson,readAgentSettings,getAgentCatalog} from './agent-settings.ts';
 import {connectionSecretStore,type ConnectionSecretStore} from './connection-secrets.ts';
-import {filmVersionOutdated,agentAcpArgs,agentCliLoginArgs,CONNECTION_IDS,CONNECTION_DEFINITIONS,connectionDefinition,defaultConnection,isRelay,normalizeConnectionBaseUrl,type ConnectionId,type ConnectionConfig,type ConnectionView,type ConnectionModel} from '../shared/agent-connections.ts';
-const configSchema=z.object({authRejectedAt:z.string().optional(),revision:z.number().int().nonnegative().optional(),mode:z.enum(['cli','api']),enabled:z.boolean(),baseUrl:z.string().max(2048),model:z.string().regex(/^[\w.\/:_,-]+$/),cliPath:z.string().max(4096),hasKey:z.boolean(),models:z.array(z.object({id:z.string(),name:z.string(),isDefault:z.boolean().optional()})),checkedAt:z.string().optional(),connected:z.boolean().optional(),message:z.string().optional()}).strict();
+import {agentFailure,agentFailureFromStatus,agentFailureCodeFromCliOutput,type AgentFailureCode} from './agent-failures.ts';
+import {AGENT_MODULES} from '../src/studio/agent-settings.ts';
+import {filmVersionOutdated,agentAcpArgs,agentCliLoginArgs,AGENT_TASK_EFFORTS,CONNECTION_IDS,CONNECTION_DEFINITIONS,connectionDefinition,connectionModelList,defaultConnection,isRelay,normalizeConnectionBaseUrl,type AgentTaskEffort,type ConnectionId,type ConnectionConfig,type ConnectionTaskChoices,type ConnectionView,type ConnectionModel} from '../shared/agent-connections.ts';
+const configSchema=z.object({authRejectedAt:z.string().optional(),revision:z.number().int().nonnegative().optional(),mode:z.enum(['cli','api']),enabled:z.boolean(),baseUrl:z.string().max(2048),model:z.string().regex(/^[\w.\/:_,-]+$/),cliPath:z.string().max(4096),hasKey:z.boolean(),models:z.array(z.object({id:z.string(),name:z.string(),isDefault:z.boolean().optional()})),tasks:z.record(z.string(),z.object({model:z.string(),effort:z.enum(AGENT_TASK_EFFORTS)})).optional(),checkedAt:z.string().optional(),connected:z.boolean().optional(),message:z.string().optional()}).strict();
 const file=()=>process.env.LINKREADER_CONNECTION_SETTINGS_FILE||path.join(path.dirname(agentSettingsFile()),'agent-connections.json');
 function readConfigs():Partial<Record<ConnectionId,ConnectionConfig>> {if(!fs.existsSync(file()))return {};try{return z.partialRecord(z.enum(CONNECTION_IDS),configSchema).parse(JSON.parse(fs.readFileSync(file(),'utf8')))}catch{throw Error('接入设置文件损坏，未覆盖原文件，请恢复备份');}}
 export function getConnectionConfig(id:ConnectionId):ConnectionConfig{const config={...defaultConnection(id),...readConfigs()[id]};return {...config,baseUrl:normalizeConnectionBaseUrl(id,config.baseUrl)};}
@@ -129,15 +131,55 @@ async function connectionStatus(id:ConnectionId,deps:ConnectionDependencies,forc
 export function getConnectionStatus(id:ConnectionId,deps:ConnectionDependencies={}):Promise<ConnectionView>{return connectionStatus(id,deps);}
 export function refreshAgentConnection(id:ConnectionId,deps:ConnectionDependencies={}):Promise<ConnectionView>{return connectionStatus(id,deps,true);}
 export async function listAgentConnections(includeServices=true,deps:ConnectionDependencies={}){return {connections:await Promise.all(CONNECTION_DEFINITIONS.filter(item=>includeServices||item.kind==='agent').map(item=>getConnectionStatus(item.id,deps)))};}
+const taskIds=AGENT_MODULES.map(item=>item.id as string);
+const taskName=(module:string)=>AGENT_MODULES.find(item=>item.id===module)?.name??module;
+/** 模型 id 只允许字母数字与 . _ : / -，最多 120 字：火山方舟的自定义推理接入点 id（ep-...）也是这个形状。 */
+const CONNECTION_MODEL_ID=/^[A-Za-z0-9._:\/-]{1,120}$/;
+/** 这家接入已知的模型：已读到的远程列表 + provider 声明的默认清单（火山方舟没有 /models 列表）。 */
+const knownConnectionModels=(id:ConnectionId,config:ConnectionConfig)=>connectionModelList(id,config.models);
+/**
+ * 模型校验：在已知清单里直接通过；清单外只按 id 形状兜底，因为方舟这类接口允许自带模型 id 或接入点 id。
+ * 命令行接入的模型 id 由 ACP 会话给出（可能带逗号），所以形状校验只对 API 模式生效。
+ */
+function validateConnectionModel(id:ConnectionId,model:string,config:ConnectionConfig){
+ if(!model||model==='default')return;
+ if(knownConnectionModels(id,config).some(item=>item.id===model))return;
+ if(config.mode==='api'&&!CONNECTION_MODEL_ID.test(model))throw Error(`${connectionDefinition(id).name}的模型可填模型 id 或接入点 id，只允许字母数字与 . _ : / -，最多 120 字`);
+}
+/** 任务级模型与推理强度：模型必须是这家接入已读到的模型，强度只允许 minimal/low/medium/high。 */
+function validateConnectionTasks(id:ConnectionId,config:ConnectionConfig,input:Record<string,{model:string;effort:string}>):ConnectionTaskChoices{
+ const merged:ConnectionTaskChoices={...(config.tasks??{})};
+ const known=knownConnectionModels(id,config);
+ for(const [module,value] of Object.entries(input)){
+  if(!taskIds.includes(module))throw Error('未知任务，不能保存模型与推理强度');
+  if(!(AGENT_TASK_EFFORTS as readonly string[]).includes(value.effort))throw Error(`「${taskName(module)}」的推理强度只支持 ${AGENT_TASK_EFFORTS.join('、')}`);
+  if(value.model!=='default'&&!known.some(item=>item.id===value.model))throw Error(`所选模型不在 ${connectionDefinition(id).name} 已读到的模型列表里，请先读取模型再为「${taskName(module)}」选择`);
+  merged[module]={model:value.model,effort:value.effort as AgentTaskEffort};
+ }
+ return merged;
+}
+/** 某个任务在这家接入里生效的模型与推理强度；没有单独设置时返回 undefined，仍然沿用模块选择。 */
+export function connectionTaskChoice(id:ConnectionId,module:string){const choice=getConnectionConfig(id).tasks?.[module];return choice?{...choice}:undefined;}
+/** 只有 OpenAI 兼容的 responses/chat 协议认请求体里的推理强度；Anthropic 协议不传，避免报错。 */
+export function connectionRequestEffort(id:ConnectionId,effort:string|undefined){
+ const value=(effort??'').trim();
+ if(!(AGENT_TASK_EFFORTS as readonly string[]).includes(value))return undefined;
+ const protocol=connectionDefinition(id).protocol;
+ return protocol==='responses'||protocol==='chat'?value:undefined;
+}
 export async function saveAgentConnection(id:ConnectionId,input:unknown,deps:ConnectionDependencies={}){
- const patch=z.object({mode:z.enum(['cli','api']).optional(),enabled:z.boolean().optional(),baseUrl:z.string().optional(),model:z.string().regex(/^[\w.\/:_,-]+$/).optional(),cliPath:z.string().optional(),apiKey:z.string().optional(),confirmSubscriptionRisk:z.boolean().optional()}).strict().parse(input);
- const previous=getConnectionConfig(id),next={...previous,...patch,revision:(previous.revision||0)+1};delete (next as Record<string,unknown>).apiKey;delete (next as Record<string,unknown>).confirmSubscriptionRisk;
+ const patch=z.object({mode:z.enum(['cli','api']).optional(),enabled:z.boolean().optional(),baseUrl:z.string().optional(),model:z.string().regex(/^[\w.\/:_,-]+$/).optional(),cliPath:z.string().optional(),apiKey:z.string().optional(),tasks:z.record(z.string(),z.object({model:z.string(),effort:z.string()})).optional(),confirmSubscriptionRisk:z.boolean().optional()}).strict().parse(input);
+ const {tasks:patchTasks,...rest}=patch;
+ const previous=getConnectionConfig(id),next={...previous,...rest,revision:(previous.revision||0)+1};delete (next as Record<string,unknown>).apiKey;delete (next as Record<string,unknown>).confirmSubscriptionRisk;delete (next as Record<string,unknown>).tasks;
  if(next.mode==='api'&&next.baseUrl)next.baseUrl=normalizeConnectionBaseUrl(id,validateConnectionBaseUrl(next.baseUrl));
+ // 换接口地址就要重新读模型：旧模型与跟着旧模型走的任务级选择一并作废，避免留下点不动的条目。
+ if(next.baseUrl!==previous.baseUrl){next.models=[];next.tasks=undefined;}else next.tasks=previous.tasks;
+ if(patch.model!==undefined)validateConnectionModel(id,next.model,next);
+ if(patchTasks)next.tasks=validateConnectionTasks(id,next,patchTasks);
  if(id==='claude'&&next.enabled&&next.mode==='cli'&&(!previous.enabled||previous.mode!=='cli')&&!patch.confirmSubscriptionRisk)throw Error('使用 Claude Code 订阅账号前必须确认风险；推荐改用 API 密钥');
  if(patch.apiKey){await (deps.store??connectionSecretStore()).write(id,patch.apiKey);next.hasKey=true;}
  const changed=patch.apiKey||['mode','baseUrl','model','cliPath'].some(key=>next[key as keyof ConnectionConfig]!==previous[key as keyof ConnectionConfig]);
  if(changed){next.connected=false;next.checkedAt=undefined;next.message=undefined;}
- if(next.baseUrl!==previous.baseUrl)next.models=[];
  if(id==='dreamina'&&patch.cliPath!==undefined)saveServiceCliPath(id,patch.cliPath);
  persist(id,next);
  if(id==='codex'&&patch.cliPath!==undefined){const settings=readAgentSettings();if(settings.cliPath!==patch.cliPath)atomicAgentJson(agentSettingsFile(),{...settings,cliPath:patch.cliPath});}
@@ -145,53 +187,61 @@ export async function saveAgentConnection(id:ConnectionId,input:unknown,deps:Con
  return getConnectionStatus(id,deps);
 }
 export async function deleteConnectionKey(id:ConnectionId,deps:ConnectionDependencies={}){await (deps.store??connectionSecretStore()).remove(id);persist(id,{...getConnectionConfig(id),revision:(getConnectionConfig(id).revision||0)+1,hasKey:false,connected:false,checkedAt:undefined});return getConnectionStatus(id,deps);}
-function statusError(status:number){if(status===401)return '智能体缺少有效登录凭据，请重新登录或补充 API 密钥';if(status===403)return '没有这个接口或模型的权限，请检查套餐与服务权限';if(status===402)return '账户余额不足，请到服务商后台检查';if(status===429)return '请求过于频繁，请稍后再试';if(status===404||status===405||status===415||status===422)return '接口格式不兼容，请核对地址及该 Agent 要求的接口格式';return `服务连接失败（HTTP ${status}），请检查接口地址和服务状态`;}
+/** HTTP 状态与 CLI 输出共用 server/agent-failures.ts 的分类；只暴露固定文案，绝不透传账号信息。 */
+function statusError(status:number){return agentFailureFromStatus(status).message;}
 /** Bound provider error reads and expose only a fixed category, never account-bearing response text. */
 async function providerResponseError(response:Response):Promise<Error>{
- if(response.status===401){await response.body?.cancel().catch(()=>{});return Object.assign(Error(statusError(401)),{kind:'credentials'})}
+ if(response.status===401){await response.body?.cancel().catch(()=>{});return Object.assign(Error(statusError(401)),{kind:'credentials',code:'credentials'})}
  const reader=response.body?.getReader();let text='',bytes=0;const decoder=new TextDecoder();
  try{if(reader)for(;;){const {done,value}=await reader.read();if(done)break;const remaining=16*1024-bytes;text+=decoder.decode(value.subarray(0,remaining),{stream:true});bytes+=value.byteLength;if(bytes>=16*1024)break}}catch{/* use status fallback */}finally{await reader?.cancel().catch(()=>{})}
  try{const body=JSON.parse(text);const error=body?.error??body;text=typeof error==='string'?error:error&&typeof error==='object'?[error.code,error.type,error.message].filter(value=>typeof value==='string').join(' '):''}catch{/* some providers return plain text */}
  const {classifyAgentFailure}=await import('./general/acp.ts');
  const failure=classifyAgentFailure(`HTTP ${response.status} ${text}`);
- return failure.kind==='other'?Error(statusError(response.status)):Object.assign(Error(failure.message),{kind:failure.kind});
+ return failure.kind==='other'?Object.assign(Error(statusError(response.status)),{code:agentFailureFromStatus(response.status).code}):Object.assign(Error(failure.message),{kind:failure.kind,code:failure.kind});
 }
 async function requestJson(id:ConnectionId,route:string,deps:ConnectionDependencies={},body?:unknown,signal?:AbortSignal,transient?:{config:ConnectionConfig;key:string}){
  const config=transient?.config??getConnectionConfig(id),key=transient?.key??await (deps.store??connectionSecretStore()).read(id);if(!key)throw Error('请先保存 API 密钥');
  const headers:Record<string,string>={'Content-Type':'application/json'};
  if(connectionDefinition(id).protocol==='anthropic'){headers['x-api-key']=key;headers['anthropic-version']='2023-06-01';}else headers.Authorization=`Bearer ${key}`;
  const endpoint=connectionEndpoint(validateConnectionBaseUrl(config.baseUrl),route);
- let response:Response;try{response=await (deps.fetcher??fetch)(endpoint,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(deps.timeoutMs??15000)]):AbortSignal.timeout(deps.timeoutMs??15000)});}catch{throw Error('连接超时或网络不可用，请检查地址、代理和网络');}
+ let response:Response;try{response=await (deps.fetcher??fetch)(endpoint,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(deps.timeoutMs??15000)]):AbortSignal.timeout(deps.timeoutMs??15000)});}catch{/* 取消与超时要分开：取消不能报成超时 */if(signal?.aborted)throw Object.assign(Error('请求已被取消'),{code:'other' as const});throw Object.assign(Error(agentFailure('timeout').message),{code:'timeout' as const});}
  if(!response.ok){const failure=await providerResponseError(response);if(connectionDefinition(id).kind==='agent'&&[404,405].includes(response.status)&&failure.message===statusError(response.status))failure.message=`接口格式不兼容：${endpoint} 不存在。接口地址通常只填到域名或 /v1，不用带 /messages、/responses 这类路径`;throw Object.assign(failure,{httpStatus:response.status});}
  const raw=await response.text();if(raw.length>2*1024*1024)throw Error('服务返回内容过大');try{return JSON.parse(raw.split(key).join('[密钥已隐藏]')) as Record<string,unknown>}catch{throw Object.assign(Error('接口格式不兼容：服务没有返回 JSON'),{routeMissing:true});}
 }
-export async function refreshConnectionModels(id:ConnectionId,deps:ConnectionDependencies={}){
- const config=getConnectionConfig(id);let models:ConnectionModel[]=[];
+/** 模型清单来源：远程 /models 列表，或 provider 声明的默认清单（火山方舟没有 /models 列表）。 */
+type LoadedConnectionModels={models:ConnectionModel[];source:'remote'|'default'};
+async function loadConnectionModels(id:ConnectionId,deps:ConnectionDependencies={}):Promise<LoadedConnectionModels>{
+ const config=getConnectionConfig(id);let loaded:LoadedConnectionModels;
  if(config.mode==='cli'){
   assertAgentExecutionAllowed(id);if(id!=='codex')throw Error('此命令行不提供模型列表，填写模型或跟随默认');
-  const catalog=await getAgentCatalog(config.cliPath);models=catalog.models.map(({id,name,isDefault})=>({id,name,isDefault}));
- }else{
-  models=await readApiModels(id,config,(route,body)=>requestJson(id,route,deps,body));
- }
- if(getConnectionConfig(id).revision!==config.revision)throw Error('配置已改变，请重新读取模型');persist(id,{...getConnectionConfig(id),models});return models;
+  const catalog=await getAgentCatalog(config.cliPath);loaded={models:catalog.models.map(({id,name,isDefault})=>({id,name,isDefault})),source:'remote'};
+ }else loaded=await apiConnectionModels(id,config,(route,body)=>requestJson(id,route,deps,body));
+ if(getConnectionConfig(id).revision!==config.revision)throw Error('配置已改变，请重新读取模型');persist(id,{...getConnectionConfig(id),models:loaded.models});return loaded;
 }
+export async function refreshConnectionModels(id:ConnectionId,deps:ConnectionDependencies={}){return (await loadConnectionModels(id,deps)).models;}
 export async function testUnifiedConnection(id:ConnectionId,deps:ConnectionDependencies={}){
- const config=getConnectionConfig(id),start=Date.now();let message='',cliExecutable:string|undefined,cliAuth:AuthProbeResult|undefined;
+ const config=getConnectionConfig(id),start=Date.now();let message='',cliExecutable:string|undefined,cliAuth:AuthProbeResult|undefined,probe:ConnectionProbe|undefined;
  try{
   if(config.mode==='cli'){
    assertAgentExecutionAllowed(id);
-   const executable=await (deps.detect??detectExecutable)(id,config);if(!executable)throw Error('本机没有命令行，请先安装');cliExecutable=executable;
+   const executable=await (deps.detect??detectExecutable)(id,config);if(!executable)throw Object.assign(Error(agentFailure('command-missing').message),{code:'command-missing' as const});cliExecutable=executable;
    if(id==='dreamina'){await testServiceCli(id);}
-   else {const auth=await cliAuthentication(id,config,executable,deps,true);if(auth.state!=='connected')throw Error(auth.message);cliAuth=auth;}
+   else {
+    const auth=await cliAuthentication(id,config,executable,deps,true);
+    // 命令行侧的失败也走同一套分类：未登录按凭据处理，其余保持探测给出的固定说法。
+    if(auth.state!=='connected')throw auth.state==='needs-login'?Object.assign(Error(agentFailure('credentials').message),{code:'credentials' as const}):Object.assign(Error(auth.message),{code:agentFailureCodeFromCliOutput(auth.message)});
+    cliAuth=auth;
+   }
    message='账号连接正常；未运行生成任务';
   }else{
-   message=await probeApiConnection(id,config,(route,body)=>requestJson(id,route,deps,body),()=>refreshConnectionModels(id,deps));
+   const probed=await probeApiConnection(id,config,(route,body)=>requestJson(id,route,deps,body),()=>loadConnectionModels(id,deps));
+   message=probed.message;probe=probed.probe;
   }
   if(getConnectionConfig(id).revision!==config.revision)throw Error('配置已改变，请重新测试连接');
   const next={...getConnectionConfig(id),revision:(config.revision||0)+1,authRejectedAt:undefined,connected:true,checkedAt:new Date().toISOString(),message};
   persist(id,next);if(cliAuth&&cliExecutable)authCache.remember(authKey(id),authSignature(next,cliExecutable),cliAuth);emitConnectionStatus(id,next.revision);
-  return {ok:true,durationMs:Date.now()-start,connection:await getConnectionStatus(id,deps)};
- }catch(error){message=error instanceof Error?error.message:'连接失败，请检查配置';if(getConnectionConfig(id).revision===config.revision)persist(id,{...getConnectionConfig(id),connected:false,checkedAt:new Date().toISOString(),message});return {ok:false,durationMs:Date.now()-start,error:message,connection:await getConnectionStatus(id,deps)};}
+  return {ok:true,durationMs:Date.now()-start,message,...(probe?{probe}:{}),connection:await getConnectionStatus(id,deps)};
+ }catch(error){message=error instanceof Error?error.message:'连接失败，请检查配置';if(getConnectionConfig(id).revision===config.revision)persist(id,{...getConnectionConfig(id),connected:false,checkedAt:new Date().toISOString(),message});return {ok:false,durationMs:Date.now()-start,error:message,code:failureCode(error,message),connection:await getConnectionStatus(id,deps)};}
 }
 
 type ProbeRequest=(route:string,body?:unknown)=>Promise<Record<string,unknown>>;
@@ -204,43 +254,62 @@ async function readApiModels(id:ConnectionId,config:ConnectionConfig,request:Pro
   return items.data.map(m=>({id:m.id,name:m.display_name||m.name||m.id,isDefault:m.is_default}));
 }
 const routeMissing=(error:unknown)=>{const value=error as {httpStatus?:number;routeMissing?:boolean};return value?.routeMissing===true||[404,405,501].includes(value?.httpStatus??0)};
-async function probeApiConnection(id:ConnectionId,config:ConnectionConfig,request:ProbeRequest,loadModels:()=>Promise<ConnectionModel[]>){
+/** 远程 /models 优先；读不到（404/405/501/格式不符）时回落到 provider 声明的默认清单，不整体失败。 */
+async function apiConnectionModels(id:ConnectionId,config:ConnectionConfig,request:ProbeRequest):Promise<LoadedConnectionModels>{
+ try{return {models:await readApiModels(id,config,request),source:'remote'};}
+ catch(error){
+  const fallback=connectionDefinition(id).defaultModels??[];
+  if(!routeMissing(error)||!fallback.length)throw error;
+  return {models:fallback.map(item=>({...item})),source:'default'};
+ }
+}
+export type ConnectionProbe={model:string;chars:number;durationMs:number};
+/** 只数模型真正返回的文字长度：不返回、不记录原文。 */
+function probeOutputChars(protocol:string,name:string,response:Record<string,unknown>){
+ if(protocol==='responses'){
+  const result=z.object({id:z.string().min(1),object:z.literal('response'),status:z.enum(['completed','incomplete']),error:z.null().optional(),incomplete_details:z.object({reason:z.literal('max_output_tokens')}).nullable().optional(),output:z.array(z.object({type:z.string(),content:z.array(z.object({type:z.string(),text:z.string().optional()})).optional()}))}).safeParse(response);
+  if(!result.success||(result.data.status==='incomplete'&&!result.data.incomplete_details)||(result.data.status==='completed'&&!result.data.output.some(item=>item.type==='message'&&item.content?.some(content=>content.type==='output_text'&&typeof content.text==='string'))))throw Error('Responses 返回结构不正确，不能用于出片');
+  return result.data.output.flatMap(item=>item.content??[]).filter(content=>content.type==='output_text').reduce((sum,content)=>sum+(content.text?.length??0),0);
+ }
+ if(protocol==='anthropic'){
+  const content=z.array(z.object({type:z.string(),text:z.string().optional()})).safeParse(response.content);
+  if(!content.success)throw Error(`${name} 返回结构不正确，不能用于出片`);
+  return content.data.filter(item=>item.type==='text').reduce((sum,item)=>sum+(item.text?.length??0),0);
+ }
+ const choices=z.object({choices:z.array(z.object({message:z.object({content:z.string().nullable()})})).min(1)}).safeParse(response);
+ if(!choices.success)throw Error(`${name} 返回结构不正确，不能用于出片`);
+ return choices.data.choices[0].message.content?.length??0;
+}
+/** 智能体协议必须真发一次最小请求：一条很短的提示、输出上限压到最小，回报字数、耗时与实际所用模型。 */
+async function probeApiConnection(id:ConnectionId,config:ConnectionConfig,request:ProbeRequest,loadModels:()=>Promise<LoadedConnectionModels>):Promise<{message:string;probe?:ConnectionProbe}>{
  const definition=connectionDefinition(id);
    if(definition.protocol==='pending')throw Error(definition.apiReason||'API 接入待适配');
-   if(definition.protocol==='voices'){const data=await request('get_voice',{voice_type:'system'});const status=data.base_resp as {status_code?:number}|undefined;if(status?.status_code!==undefined&&status.status_code!==0)throw Error('密钥或服务权限不可用，请到 MiniMax 后台检查');if(!('system_voice' in data))throw Error('接口格式不兼容：没有返回音色列表');}
-   else if(definition.protocol==='hailuo'){const data=await request('query/video_generation?page_num=1&page_size=1');if(!Array.isArray(data.items))throw Error('接口格式不兼容：没有返回任务列表');}
-   else if(definition.protocol==='ark'){const data=await request('contents/generations/tasks?page_size=1');if(!Array.isArray(data.items))throw Error('接口格式不兼容：没有返回任务列表');}
-   else {
-    let models:ConnectionModel[]=[];
-    // Many relays have no model list. A model the user typed in can still be checked below.
-    try{models=await loadModels();}
-    catch(error){if(!routeMissing(error))throw error;if(!config.model||config.model==='default')throw Error('接口格式不兼容：这家服务读不到模型列表，请手动填写模型名称后再测试');}
-    const selected=modelFromConfig({...config,models});
-    // A token-only probe may use a listed model; generation must use the same resolved model as film work.
-    const model=selected==='default'?models[0].id:selected;
-    const minimalProbe=async()=>{
-     const name=definition.protocol==='responses'?'Responses':definition.protocol==='anthropic'?'Anthropic Messages':'Chat Completions';
-     let response:Record<string,unknown>;
-     try{
-      response=definition.protocol==='responses'?await request('responses',{model,input:'Hi',max_output_tokens:16,store:false})
-       :definition.protocol==='anthropic'?await request(/\/v1$/.test(config.baseUrl)?'messages':'v1/messages',{model,max_tokens:16,messages:[{role:'user',content:'Hi'}]})
-       :await request('chat/completions',{model,max_tokens:16,messages:[{role:'user',content:'Hi'}]});
-     }catch(fallbackError){if(routeMissing(fallbackError))throw Error(`这个接口不支持 ${name} 协议，不能用于出片`);throw fallbackError;}
-     if(definition.protocol==='responses'){
-      const result=z.object({id:z.string().min(1),object:z.literal('response'),status:z.enum(['completed','incomplete']),error:z.null().optional(),incomplete_details:z.object({reason:z.literal('max_output_tokens')}).nullable().optional(),output:z.array(z.object({type:z.string(),content:z.array(z.object({type:z.string(),text:z.string().optional()})).optional()}))}).safeParse(response);
-      if(!result.success||(result.data.status==='incomplete'&&!result.data.incomplete_details)||(result.data.status==='completed'&&!result.data.output.some(item=>item.type==='message'&&item.content?.some(content=>content.type==='output_text'&&typeof content.text==='string'))))throw Error('Responses 返回结构不正确，不能用于出片');
-     }else if(definition.protocol==='anthropic'?!Array.isArray(response.content):!Array.isArray(response.choices)||!response.choices.length)throw Error(`${name} 返回结构不正确，不能用于出片`);
-     return '连接正常；已发送一次最小请求，会用掉极少量额度';
-    };
-    if(definition.protocol==='responses'||definition.protocol==='anthropic'){
-     let data:Record<string,unknown>;
-     try{
-      data=await request(definition.protocol==='responses'?'responses/input_tokens':(/\/v1$/.test(config.baseUrl)?'messages/count_tokens':'v1/messages/count_tokens'),definition.protocol==='responses'?{model,input:'OpenTake connectivity check'}:{model,messages:[{role:'user',content:'OpenTake connectivity check'}]});
-     }catch(error){if(!routeMissing(error))throw error;return await minimalProbe();}
-     if(typeof data.input_tokens!=='number'||!Number.isFinite(data.input_tokens)||data.input_tokens<0)throw Error('接口格式不兼容：没有返回输入Token计数；未发送生成请求');
-    }else if(!models.length)return await minimalProbe();
-   }
- return ['hailuo','ark'].includes(definition.protocol)?'连接正常；仅查询已有任务，API 生成业务待适配':definition.kind==='agent'&&definition.protocol==='chat'?'连接正常；API 密钥只能处理纯文字，出片要用命令行接入':'连接正常；已读取模型或音色列表，未运行生成任务';
+   if(definition.protocol==='voices'){const data=await request('get_voice',{voice_type:'system'});const status=data.base_resp as {status_code?:number}|undefined;if(status?.status_code!==undefined&&status.status_code!==0)throw Error('密钥或服务权限不可用，请到 MiniMax 后台检查');if(!('system_voice' in data))throw Error('接口格式不兼容：没有返回音色列表');return {message:'连接正常；已读取音色列表，未运行生成任务'};}
+   if(definition.protocol==='hailuo'){const data=await request('query/video_generation?page_num=1&page_size=1');if(!Array.isArray(data.items))throw Error('接口格式不兼容：没有返回任务列表');return {message:'连接正常；仅查询已有任务，API 生成业务待适配'};}
+   if(definition.protocol==='ark'){const data=await request('contents/generations/tasks?page_size=1');if(!Array.isArray(data.items))throw Error('接口格式不兼容：没有返回任务列表');return {message:'连接正常；仅查询已有任务，API 生成业务待适配'};}
+   let models:ConnectionModel[]=[],modelSource:'remote'|'default'='remote';
+   // Many relays have no model list. A model the user typed in can still be checked below;
+   // 声明了默认清单的接口（火山方舟）读不到 /models 时用默认清单继续，不整体失败。
+   try{const loaded=await loadModels();models=loaded.models;modelSource=loaded.source;}
+   catch(error){if(!routeMissing(error))throw error;if(!config.model||config.model==='default')throw Error('接口格式不兼容：这家服务读不到模型列表，请手动填写模型名称后再测试');}
+   const selected=modelFromConfig(id,{...config,models});
+   // A token-only probe may use a listed model; generation must use the same resolved model as film work.
+   const model=selected==='default'?models[0]?.id:selected;
+   if(!model)throw Error('接口格式不兼容：这家服务读不到模型列表，请手动填写模型名称后再测试');
+   const name=definition.protocol==='responses'?'Responses':definition.protocol==='anthropic'?'Anthropic Messages':'Chat Completions';
+   const route=definition.protocol==='responses'?'responses':definition.protocol==='anthropic'?(/\/v1$/.test(config.baseUrl)?'messages':'v1/messages'):'chat/completions';
+   // 一条很短的提示，输出上限压到最小；不传工具、不写历史，确认这条线路真的能出字。
+   const body=definition.protocol==='responses'?{model,input:'Hi',max_output_tokens:16,store:false}
+    :definition.protocol==='anthropic'?{model,max_tokens:16,messages:[{role:'user',content:'Hi'}]}
+    :{model,max_tokens:16,messages:[{role:'user',content:'Hi'}]};
+   const started=Date.now();
+   let response:Record<string,unknown>;
+   try{response=await request(route,body);}
+   catch(error){if(routeMissing(error))throw Error(`这个接口不支持 ${name} 协议，不能用于出片`);throw error;}
+   const durationMs=Date.now()-started,chars=probeOutputChars(definition.protocol,name,response);
+   const note=definition.kind==='agent'&&definition.protocol==='chat'?'；API 密钥只能处理纯文字，出片要用命令行接入':'';
+   const sourceNote=modelSource==='default'?'；模型清单来源：默认清单（这家接口没有 /models 列表，按官方文档内置）':'';
+   return {message:`连接正常；已发送一次最小请求（模型 ${model}，输出 ${chars} 字，用时 ${durationMs} 毫秒），会用掉极少量额度${sourceNote}${note}`,probe:{model,chars,durationMs}};
 }
 /** 一次性 API 连通检查：不读取/保存配置，不访问钥匙串，不检测或执行 CLI。 */
 export async function testTransientConnection(id:ConnectionId,input:unknown,deps:Pick<ConnectionDependencies,'fetcher'|'timeoutMs'>={}){
@@ -251,12 +320,22 @@ export async function testTransientConnection(id:ConnectionId,input:unknown,deps
  try{
   const config={...defaultConnection(id),mode:'api' as const,baseUrl:normalizeConnectionBaseUrl(id,validateConnectionBaseUrl(baseUrl||connectionDefinition(id).baseUrl))};
   const request:ProbeRequest=(route,body)=>requestJson(id,route,deps,body,undefined,{config,key:apiKey});
-  const message=await probeApiConnection(id,config,request,()=>readApiModels(id,config,request));
-  return {ok:true,message,durationMs:Date.now()-start};
- }catch(error){return {ok:false,error:error instanceof Error?error.message:'连接失败，请检查配置',durationMs:Date.now()-start};}
+  const {message,probe}=await probeApiConnection(id,config,request,()=>apiConnectionModels(id,config,request));
+  return {ok:true,message,probe,durationMs:Date.now()-start};
+ }catch(error){const message=error instanceof Error?error.message:'连接失败，请检查配置';return {ok:false,error:message,code:failureCode(error,message),durationMs:Date.now()-start};}
 }
-function modelFromConfig(config:ConnectionConfig,requested?:string){const selected=requested&&requested!=='default'?requested:config.model;if(selected==='default')return config.models.find(m=>m.isDefault)?.id||'default';return config.models.length&&!config.models.some(m=>m.id===selected)?config.models.find(m=>m.isDefault)?.id||'default':selected;}
-export function effectiveConnectionModel(id:ConnectionId,requested?:string){return modelFromConfig(getConnectionConfig(id),requested);}
+/** 失败时统一给出第 1 条的 code；错误对象上已经带了 code 就直接用。 */
+function failureCode(error:unknown,message:string):AgentFailureCode{const code=(error as {code?:AgentFailureCode})?.code;return code??agentFailureCodeFromCliOutput(message);}
+/** 最终使用的模型：远程列表优先；声明了默认清单的接入（火山方舟）用清单兜底，并允许自定义接入点 id。 */
+function modelFromConfig(id:ConnectionId,config:ConnectionConfig,requested?:string){
+ const selected=requested&&requested!=='default'?requested:config.model;
+ const declared=connectionDefinition(id).defaultModels??[];
+ if(selected==='default')return config.models.find(m=>m.isDefault)?.id||declared.find(m=>m.isDefault)?.id||'default';
+ // 方舟支持自定义接入点 id：声明了默认清单就不再回落到默认模型。
+ if(declared.length)return selected;
+ return config.models.length&&!config.models.some(m=>m.id===selected)?config.models.find(m=>m.isDefault)?.id||'default':selected;
+}
+export function effectiveConnectionModel(id:ConnectionId,requested?:string){return modelFromConfig(id,getConnectionConfig(id),requested);}
 /** Only the canonical official endpoint may delegate an unresolved model to its own CLI default. */
 export function assertConnectionModel(id:ConnectionId,model:string,config=getConnectionConfig(id)){
  if(config.mode!=='api'||model&&model!=='default')return;
@@ -285,10 +364,14 @@ export async function resolveAgentConnectionLaunch(id:ConnectionId,baseEnv?:Node
  assertAgentExecutionAllowed(id);return {executable,env,args,model,method:config.mode};
 }
 /** 轻活只发送文字，不授予工具、文件或 shell。业务调用与测试连接分离。 */
-export async function runConnectionText(id:ConnectionId,prompt:string,model?:string,signal?:AbortSignal,deps:ConnectionDependencies={}){
+export async function runConnectionText(id:ConnectionId,prompt:string,model?:string,signal?:AbortSignal,deps:ConnectionDependencies={},effort?:string){
  assertAgentExecutionAllowed(id);const config=getConnectionConfig(id),definition=connectionDefinition(id);if(config.mode!=='api'||!config.connected)throw Error('请先接通 API 密钥');
  const selected=effectiveConnectionModel(id,model);if(selected==='default')throw Error('服务没有声明默认模型，请在接入设置里选择模型');if(signal?.aborted)throw Error('任务已取消');
- const body=definition.protocol==='responses'?{model:selected,input:prompt}:definition.protocol==='anthropic'?{model:selected,max_tokens:4096,messages:[{role:'user',content:prompt}]}:{model:selected,messages:[{role:'user',content:prompt}]};
+ // 推理强度只放进 OpenAI 兼容的请求体：responses 用 reasoning.effort，chat 用 reasoning_effort，Anthropic 不传。
+ const reasoning=connectionRequestEffort(id,effort);
+ const body=definition.protocol==='responses'?{model:selected,input:prompt,...(reasoning?{reasoning:{effort:reasoning}}:{})}
+  :definition.protocol==='anthropic'?{model:selected,max_tokens:4096,messages:[{role:'user',content:prompt}]}
+  :{model:selected,messages:[{role:'user',content:prompt}],...(reasoning?{reasoning_effort:reasoning}:{})};
  const route=definition.protocol==='responses'?'responses':definition.protocol==='anthropic'?(/\/v1$/.test(config.baseUrl)?'messages':'v1/messages'):'chat/completions';
  const cancelled=new AbortController();const stop=onAgentDisabled(disabled=>{if(disabled===id)cancelled.abort()});
  let data:Record<string,unknown>;try{assertAgentExecutionAllowed(id);data=await requestJson(id,route,{...deps,timeoutMs:deps.timeoutMs??600000},body,signal?AbortSignal.any([signal,cancelled.signal]):cancelled.signal)}catch(error){if((error as {kind?:string})?.kind==='credentials')markAgentCredentialsRejected(id,'api',config.revision||0);throw error}finally{stop();}

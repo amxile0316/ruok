@@ -33,7 +33,7 @@ export type GeneralSegment = { name: string; start: number; end: number; id?: st
 /** Between a segment and the one before it (docs/通用剪辑-分轨出片格式.md); OpenTake renders them. */
 export type GeneralTransition = 'cut' | 'dissolve' | 'fade' | 'dip-black' | 'dip-white';
 
-export type GeneralAgentErrorKind = 'quota' | 'credentials' | 'model-plan' | 'rate-limit' | 'busy' | 'no-response' | 'other';
+export type GeneralAgentErrorKind = 'quota' | 'credentials' | 'model-plan' | 'rate-limit' | 'busy' | 'no-response' | 'timeout' | 'command-missing' | 'format' | 'permission' | 'other';
 export type GeneralRunState = 'idle' | 'running' | 'stopping' | 'stopped' | 'needs-network' | 'done' | 'failed';
 export type GeneralRun = {
   id: string; state: GeneralRunState; agent: AgentConnectionId; method?: 'cli' | 'api'; transport?: 'acp'; modelSelection?: 'selected' | 'default'; model?: string; effort?: string;

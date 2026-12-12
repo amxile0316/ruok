@@ -1,7 +1,7 @@
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {LIGHT_AGENT_MODULES,connectionReadyForLight,type AgentConnectionId,type ConnectionMode} from '../shared/agent-connections.ts';
-import {assertAgentExecutionAllowed,assertAgentWorkAllowed,getConnectionConfig,getConnectionStatus,effectiveConnectionModel,runConnectionText,resolveAgentConnectionLaunch,markAgentCredentialsRejected,type ConnectionDependencies} from './agent-connections.ts';
-import {classifyAgentFailure,redactAcpText} from './general/acp.ts';
+import {assertAgentExecutionAllowed,assertAgentWorkAllowed,connectionRequestEffort,connectionTaskChoice,getConnectionConfig,getConnectionStatus,effectiveConnectionModel,runConnectionText,resolveAgentConnectionLaunch,markAgentCredentialsRejected,type ConnectionDependencies} from './agent-connections.ts';
+import {classifyAgentFailure} from './general/acp.ts';
 import installations from './agent-installation.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,27 +18,43 @@ const choiceScope=new AsyncLocalStorage<Partial<Record<AgentModule,AgentChoice>>
 /** Scoped choices survive asynchronous jobs; no global settings are modified. Nested overrides preserve other modules. */
 export function withAgentChoiceScope<T>(choices:Partial<Record<AgentModule,AgentChoice>>,work:()=>Promise<T>):Promise<T>{return choiceScope.run({...choiceScope.getStore(),...choices},work);}
 export function currentAgentChoice(module:AgentModule,settings:AgentSettings=readAgentSettings()):AgentChoice{return choiceScope.getStore()?.[module]||settings.modules[module];}
-export type ResolvedAgent = Readonly<{ agent?: AgentConnectionId; method?:ConnectionMode;transport?:'acp'; module: AgentModule; executable: string; cliVersion: string; model: string; effort: string; requested?: { model: string; effort: string } }>;
+export type ResolvedAgent = Readonly<{ agent?: AgentConnectionId; method?:ConnectionMode;transport?:'acp'; module: AgentModule; executable: string; cliVersion: string; model: string; effort: string; /** 这家接入不接受推理强度时显式标注，绝不假装已经生效。 */ effortUnsupported?: true; requested?: { model: string; effort: string } }>;
+/** Claude Code 命令行只认这几档 --effort，其余取值会被丢掉，所以要标注出来。 */
+const CLAUDE_CLI_EFFORTS=['low','medium','high','xhigh','max'];
+const askedEffort=(value:string)=>(value||'').trim();
+/** 这家命令行能不能接受这个推理强度：ACP 命令行没有该参数，Claude Code 只认固定几档 --effort。 */
+export function cliEffortSupport(id:AgentConnectionId,effort:string){
+ const asked=askedEffort(effort);
+ return id==='claude'?CLAUDE_CLI_EFFORTS.includes(asked):asked==='none'||asked==='';
+}
 export async function resolveAgent(module: AgentModule, settings: AgentSettings = readAgentSettings()): Promise<ResolvedAgent> {
   const unified=process.platform==='darwin'||process.platform==='win32';
-  const choice=unified?currentAgentChoice(module,settings):settings.modules[module];settings={...settings,modules:{...settings.modules,[module]:choice}};
-  const id=unified?(choice.agent||'codex'):'codex';
+  const scoped=unified?choiceScope.getStore()?.[module]:undefined;
+  const inherited=unified?currentAgentChoice(module,settings):settings.modules[module];
+  const id=unified?(inherited.agent||'codex'):'codex';
+  // 任务级模型与推理强度：接入设置里该任务这一行优先，工程/单次任务的临时选择（scope）仍然最高。
+  const task=unified&&!scoped?connectionTaskChoice(id,module):undefined;
+  const choice=task?{...inherited,model:task.model,effort:task.effort}:inherited;
+  settings={...settings,modules:{...settings.modules,[module]:choice}};
   if(unified)assertAgentExecutionAllowed(id);
   const connection=unified?getConnectionConfig(id):undefined;
   if(id==='codex'&&connection?.mode==='api'&&(LIGHT_AGENT_MODULES as readonly string[]).includes(module)){
     if(!connection.enabled||!connection.connected||!connection.hasKey)throw Error('请先接通 Codex API 密钥');
     const model=effectiveConnectionModel(id,choice.model);
-    return Object.freeze({agent:id,method:'api',module,executable:'',cliVersion:'API 密钥',model,effort:'none',...(model!==choice.model&&choice.model!=='default'?{requested:choice}:{})});
+    const asked=askedEffort(choice.effort),reasoning=connectionRequestEffort(id,asked);
+    return Object.freeze({agent:id,method:'api',module,executable:'',cliVersion:'API 密钥',model,effort:reasoning??'none',...(asked&&asked!=='none'&&!reasoning?{effortUnsupported:true as const}:{}),...(model!==choice.model&&choice.model!=='default'?{requested:choice}:{})});
   }
   if(id!=='codex'){
     if(!(LIGHT_AGENT_MODULES as readonly string[]).includes(module))throw Error('此工作模块的智能体代码执行待适配，请使用 Codex；Claude Code 出片请从通用剪辑进入');
     const connection=await getConnectionStatus(id);if(!connectionReadyForLight(connection))throw Error('所选智能体未接通，或暂不支持这项工作');
     if(connection.mode==='cli'){
       const model=choice.model||'default';
-      return Object.freeze({agent:id,method:'cli',...(id!=='claude'?{transport:'acp' as const}:{}),module,executable:connection.executable||'',cliVersion:'命令行 · 账号登录',model,effort:id==='claude'?choice.effort:'none'});
+      const asked=askedEffort(choice.effort),supported=cliEffortSupport(id,asked);
+      return Object.freeze({agent:id,method:'cli',...(id!=='claude'?{transport:'acp' as const}:{}),module,executable:connection.executable||'',cliVersion:'命令行 · 账号登录',model,effort:id==='claude'?asked||'none':'none',...(supported?{}:{effortUnsupported:true as const})});
     }
     const model=effectiveConnectionModel(id,settings.modules[module].model);
-    return Object.freeze({agent:id,method:'api',module,executable:'',cliVersion:'API 密钥',model,effort:'none',...(model!==settings.modules[module].model&&settings.modules[module].model!=='default'?{requested:settings.modules[module]}:{})});
+    const asked=askedEffort(settings.modules[module].effort),reasoning=connectionRequestEffort(id,asked);
+    return Object.freeze({agent:id,method:'api',module,executable:'',cliVersion:'API 密钥',model,effort:reasoning??'none',...(asked&&asked!=='none'&&!reasoning?{effortUnsupported:true as const}:{}),...(model!==settings.modules[module].model&&settings.modules[module].model!=='default'?{requested:settings.modules[module]}:{})});
   }
   const catalog = await getAgentCatalog(settings.cliPath);
   if(connection?.mode==='api'&&!catalog.executable)throw Error('此任务需要命令行，只有 API 密钥时只能处理纯文字');
@@ -108,7 +124,7 @@ export async function runAgent(agent: ResolvedAgent, args: string[], options: Ag
           if(!fs.existsSync(lastMessage))throw Error('智能体没有返回文字结果');
           text=fs.readFileSync(lastMessage,'utf8');options.onStdout?.(text);
         }finally{if(timer)clearTimeout(timer);if(abort)options.signal?.removeEventListener('abort',abort);unsubscribe?.();fs.rmSync(work,{recursive:true,force:true});}
-      }else{record.method='api';text=await runConnectionText(selectedId,prompt,agent.model,options.signal,connectionDeps);}
+      }else{record.method='api';text=await runConnectionText(selectedId,prompt,agent.model,options.signal,connectionDeps,agent.effort);}
       if(output)fs.writeFileSync(output,text.replace(/^```(?:json)?\s*\n?|\n?```$/g,''));
       record.status='completed';return {stdout:text,stderr:''};
     }
@@ -140,7 +156,12 @@ export async function runAgent(agent: ResolvedAgent, args: string[], options: Ag
     if(failure.kind==='credentials')markAgentCredentialsRejected(agent.agent||'codex',method,revision);
     record.errorKind=record.errorKind||failure.kind;
     record.errorExcerpt=record.errorExcerpt||failure.excerpt;
-    record.status = 'failed'; record.error = failure.kind!=='other'?failure.message:unified&&method==='api' ? 'API 调用失败，请检查连接、模型和任务要求（密钥及原始响应未记录）' : redactAcpText(error instanceof Error ? error.message : String(error));
+    record.status = 'failed';
+    // CLI 的原始 stderr 与 API 原文都只留在脱敏摘录里；给用户看的永远是同一套分类文案。
+    record.error = failure.kind!=='other' ? failure.message
+      : unified&&method==='api' ? (options.signal?.aborted ? 'API 调用失败，请求已取消（密钥及原始响应未记录）' : 'API 调用失败，请检查连接、模型和任务要求（密钥及原始响应未记录）')
+      : options.signal?.aborted ? '任务已取消'
+      : failure.message;
     throw new Error(`${agent.module} · ${agent.model} / ${agent.effort}：${record.error}`);
   } finally { record.durationMs = Date.now() - started; if(!agent.agent||agent.agent==='codex')recordCodexUsage(); persist(); }
 }

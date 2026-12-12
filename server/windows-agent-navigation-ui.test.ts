@@ -78,7 +78,8 @@ test('Windows ready panel exposes all agent settings/install paths and returns f
  const h=await mount('deploy');
  try{
   await h.click('✓已就绪');assert.match(document.body.textContent||'',/智能体 · 至少要有一个/);
-  assert.equal(document.querySelectorAll('.ot-deploy-agent').length,10);
+  // 智能体卡片数量跟着 CONNECTION_DEFINITIONS 走：新增一家（豆包 · 火山方舟）就多一张。
+  assert.equal(document.querySelectorAll('.ot-deploy-agent').length,CONNECTION_DEFINITIONS.filter(c=>c.kind==='agent').length);
   for(const c of h.connections){
    const current=card(c.name);assert.ok([...current.querySelectorAll('button')].some(b=>b.textContent==='设置 ›'));
    if(!c.cliInstalled){const install=current.querySelector<HTMLAnchorElement>('a');assert.equal(install?.href,CONNECTION_DEFINITIONS.find(d=>d.id===c.id)!.page);assert.equal(install?.target,'_blank')}

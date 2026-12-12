@@ -8,6 +8,16 @@ import {connectionSecretStore} from './connection-secrets.ts';
 import {getConnectionConfig,saveAgentConnection,getConnectionStatus,testUnifiedConnection,deleteConnectionKey,assertAgentExecutionAllowed,onAgentDisabled,validateConnectionBaseUrl,runConnectionText,type ConnectionDependencies} from './agent-connections.ts';
 import {isRelay,type ConnectionId} from '../shared/agent-connections.ts';
 const KEY='fixture-key-not-real-12345678';
+/** 接通测试现在会真发一次最小请求：假服务要按协议回答模型列表与那一次生成。 */
+const answer=(input:unknown,init?:{method?:string})=>{
+ const url=String(input);
+ if(url.endsWith('/models'))return Response.json({data:[{id:'fixture-model',is_default:true}]});
+ if(/count_tokens|input_tokens/.test(url))return Response.json({input_tokens:4});
+ if(/\/responses$/.test(url))return Response.json({id:'resp_fixture',object:'response',status:'completed',output:[{type:'message',content:[{type:'output_text',text:'好'}]}]});
+ if(/\/messages$/.test(url))return Response.json({type:'message',role:'assistant',content:[{type:'text',text:'好'}]});
+ if(/chat\/completions$/.test(url))return Response.json({choices:[{message:{content:'好'}}]});
+ return Response.json(init?.method==='GET'?{data:[{id:'fixture-model',is_default:true}]}:{choices:[{message:{content:'好'}}]});
+};
 async function fixture(work:(deps:ConnectionDependencies,dir:string,keys:Map<string,string>)=>Promise<void>){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'opentake-connections-')),old=process.env.LINKREADER_CONNECTION_SETTINGS_FILE;process.env.LINKREADER_CONNECTION_SETTINGS_FILE=path.join(dir,'connections.json');const keys=new Map<string,string>();const deps:ConnectionDependencies={store:{async read(id){return keys.get(id)||''},async write(id,key){keys.set(id,key)},async remove(id){keys.delete(id)}},detect:async()=>undefined};try{await work(deps,dir,keys)}finally{if(old===undefined)delete process.env.LINKREADER_CONNECTION_SETTINGS_FILE;else process.env.LINKREADER_CONNECTION_SETTINGS_FILE=old;fs.rmSync(dir,{recursive:true,force:true})}}
 test('统一接入：配置只保存元数据，钥匙串存取删且不会返回密钥',async()=>fixture(async(deps,dir,keys)=>{
  const saved=await saveAgentConnection('kimi',{mode:'api',apiKey:KEY,model:'kimi-fixture'},deps);assert.equal(saved.hasKey,true);assert.equal(getConnectionConfig('kimi').model,'kimi-fixture');assert.equal(keys.get('kimi'),KEY);assert.ok(!JSON.stringify(saved).includes(KEY));assert.ok(!fs.readFileSync(path.join(dir,'connections.json'),'utf8').includes(KEY));await deleteConnectionKey('kimi',deps);assert.equal(keys.has('kimi'),false);assert.equal(getConnectionConfig('kimi').hasKey,false);
@@ -16,21 +26,21 @@ test('统一接入：钥匙串写入走stdin，失败不泄露内容，命名空
  const commands:{args:string[];stdin?:string}[]=[];const store=connectionSecretStore(async(args,stdin)=>{commands.push({args,stdin});return {code:0,stdout:args[0]==='find-generic-password'?KEY:''}},'darwin');await store.write('codex',KEY);assert.equal(await store.read('codex'),KEY);await store.remove('codex');assert.ok(commands[0].stdin?.includes(KEY));assert.ok(!commands[0].args.join(' ').includes(KEY));assert.ok(commands[1].args.some(x=>/^opentake\.connection\.[a-f0-9]{16}\.codex$/.test(x)));await assert.rejects(store.write('codex',KEY+'\nlist-keychains'),/格式/);await assert.rejects(connectionSecretStore(async()=>{throw Error(KEY)},'darwin').write('claude',KEY),error=>!String(error).includes(KEY));
 });
 test('统一接入：Claude默认关闭，API测试不会执行CLI，启用订阅方式要求确认，关闭发取消通知',async()=>fixture(async(deps)=>{
- assert.equal(getConnectionConfig('claude').enabled,false);assert.throws(()=>assertAgentExecutionAllowed('claude'),/开关已关闭/);let cliCalls=0;deps.cliTest=async()=>{cliCalls++;return {connected:true}};deps.fetcher=async(_input,init)=>Response.json(init?.method==='POST'?{input_tokens:4}:{data:[{id:'claude-fixture',display_name:'测试模型'}]});await saveAgentConnection('claude',{mode:'api',apiKey:KEY},deps);assert.equal((await testUnifiedConnection('claude',deps)).ok,true);assert.equal(cliCalls,0);assert.equal((await getConnectionStatus('claude',deps)).connected,false);await assert.rejects(saveAgentConnection('claude',{mode:'cli',enabled:true},deps),/确认风险/);let disabled=0;const off=onAgentDisabled(()=>{disabled++});await saveAgentConnection('claude',{mode:'cli',enabled:true,confirmSubscriptionRisk:true},deps);assert.doesNotThrow(()=>assertAgentExecutionAllowed('claude'));await saveAgentConnection('claude',{enabled:false},deps);assert.equal(disabled,1);off();
+ assert.equal(getConnectionConfig('claude').enabled,false);assert.throws(()=>assertAgentExecutionAllowed('claude'),/开关已关闭/);let cliCalls=0;deps.cliTest=async()=>{cliCalls++;return {connected:true}};deps.fetcher=async(input,init)=>answer(input,init);await saveAgentConnection('claude',{mode:'api',apiKey:KEY},deps);assert.equal((await testUnifiedConnection('claude',deps)).ok,true);assert.equal(cliCalls,0);assert.equal((await getConnectionStatus('claude',deps)).connected,false);await assert.rejects(saveAgentConnection('claude',{mode:'cli',enabled:true},deps),/确认风险/);let disabled=0;const off=onAgentDisabled(()=>{disabled++});await saveAgentConnection('claude',{mode:'cli',enabled:true,confirmSubscriptionRisk:true},deps);assert.doesNotThrow(()=>assertAgentExecutionAllowed('claude'));await saveAgentConnection('claude',{enabled:false},deps);assert.equal(disabled,1);off();
 }));
-test('统一接入：真实本地假服务器覆盖成功/鉴权/格式/余额/超时，不调用生成端点',async()=>fixture(async(deps)=>{
- const requests:string[]=[];let scenario='ok';const server=http.createServer((req,res)=>{requests.push(req.method+' '+req.url);if(scenario==='timeout')return;res.setHeader('content-type','application/json');if(scenario==='ok')res.end(JSON.stringify(req.method==='POST'?{input_tokens:4}:{data:[{id:'test-model',is_default:true}]}));else if(scenario==='format')res.end('<html>not api</html>');else {res.statusCode=Number(scenario);res.end(JSON.stringify({error:{message:KEY}}));}});await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address() as {port:number};
- try{await saveAgentConnection('codex',{mode:'api',apiKey:KEY,baseUrl:`http://127.0.0.1:${address.port}/v1`},deps);assert.equal((await testUnifiedConnection('codex',deps)).ok,true);assert.equal(getConnectionConfig('codex').models[0].id,'test-model');for(const [value,match] of [['401','密钥'],['402','余额'],['404','格式'],['format','格式'],['timeout','超时']]){scenario=value;const result=await testUnifiedConnection('codex',{...deps,timeoutMs:value==='timeout'?40:5000});assert.equal(result.ok,false);assert.match(result.error!,new RegExp(match));assert.ok(!JSON.stringify(result).includes(KEY));}assert.ok(requests.every(req=>req==='GET /v1/models'||req==='POST /v1/responses/input_tokens'));}finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+test('统一接入：真实本地假服务器覆盖成功/鉴权/格式/余额/超时，并真发一次最小请求',async()=>fixture(async(deps)=>{
+ const requests:string[]=[];let scenario='ok';const server=http.createServer((req,res)=>{requests.push(req.method+' '+req.url);if(scenario==='timeout')return;res.setHeader('content-type','application/json');if(scenario==='ok')res.end(JSON.stringify(req.url==='/v1/models'?{data:[{id:'test-model',is_default:true}]}:{id:'resp_fixture',object:'response',status:'completed',output:[{type:'message',content:[{type:'output_text',text:'好'}]}]}));else if(scenario==='format')res.end('<html>not api</html>');else {res.statusCode=Number(scenario);res.end(JSON.stringify({error:{message:KEY}}));}});await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address() as {port:number};
+ try{await saveAgentConnection('codex',{mode:'api',apiKey:KEY,baseUrl:`http://127.0.0.1:${address.port}/v1`},deps);const tested=await testUnifiedConnection('codex',deps);assert.equal(tested.ok,true);assert.deepEqual(requests,['GET /v1/models','POST /v1/responses']);assert.equal(getConnectionConfig('codex').models[0].id,'test-model');assert.equal(tested.probe?.model,'test-model');assert.equal(tested.probe?.chars,1);assert.ok((tested.probe?.durationMs??-1)>=0);assert.match(tested.message,/一次最小请求.*极少量额度/);requests.length=0;for(const [value,match] of [['401','密钥'],['402','余额'],['404','格式'],['format','格式'],['timeout','超时']]){scenario=value;const result=await testUnifiedConnection('codex',{...deps,timeoutMs:value==='timeout'?40:5000});assert.equal(result.ok,false);assert.match(result.error!,new RegExp(match));assert.ok(result.code,`${value} 必须给出统一失败 code`);assert.ok(!JSON.stringify(result).includes(KEY));}assert.ok(requests.every(req=>!/input_tokens|count_tokens/.test(req)),'不再用计数接口冒充接通');}finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 }));
 test('统一接入：代理提醒不阻止已验证API，改地址/密钥会使原连接失效',async()=>fixture(async(deps)=>{
- deps.fetcher=async()=>Response.json({data:[{id:'deepseek-test'}]});await saveAgentConnection('deepseek',{mode:'api',apiKey:KEY,baseUrl:'https://relay.example/v1'},deps);const tested=await testUnifiedConnection('deepseek',deps);assert.equal(tested.connection.relay,true);assert.equal(tested.connection.connected,true);assert.equal(tested.connection.cliInstalled,false);await saveAgentConnection('deepseek',{baseUrl:'https://second.example/v1'},deps);assert.equal(getConnectionConfig('deepseek').connected,false);assert.equal(getConnectionConfig('deepseek').models.length,0);assert.equal(isRelay('claude','https://api.anthropic.com.evil.example'),true);assert.throws(()=>validateConnectionBaseUrl('https://secret@example.com'),/密码/);assert.throws(()=>validateConnectionBaseUrl('http://example.com'),/HTTPS/);
+ deps.fetcher=async(input,init)=>answer(input,init);await saveAgentConnection('deepseek',{mode:'api',apiKey:KEY,baseUrl:'https://relay.example/v1'},deps);const tested=await testUnifiedConnection('deepseek',deps);assert.equal(tested.connection.relay,true);assert.equal(tested.connection.connected,true);assert.equal(tested.connection.cliInstalled,false);await saveAgentConnection('deepseek',{baseUrl:'https://second.example/v1'},deps);assert.equal(getConnectionConfig('deepseek').connected,false);assert.equal(getConnectionConfig('deepseek').models.length,0);assert.equal(isRelay('claude','https://api.anthropic.com.evil.example'),true);assert.throws(()=>validateConnectionBaseUrl('https://secret@example.com'),/密码/);assert.throws(()=>validateConnectionBaseUrl('http://example.com'),/HTTPS/);
 }));
 test('统一接入：晚到的测试不能让变更后的配置变绿',async()=>fixture(async(deps)=>{
  let release!:()=>void;const wait=new Promise<void>(resolve=>{release=resolve});deps.fetcher=async()=>{await wait;return Response.json({data:[{id:'model'}]})};await saveAgentConnection('kimi',{mode:'api',apiKey:KEY},deps);const pending=testUnifiedConnection('kimi',deps);await new Promise(resolve=>setTimeout(resolve,5));await saveAgentConnection('kimi',{model:'new-model'},deps);release();assert.equal((await pending).ok,false);assert.equal(getConnectionConfig('kimi').connected,false);
 }));
 test('统一接入：各API纯文字调用使用所选协议，不执行CLI',async()=>fixture(async(deps)=>{
  for(const id of ['kimi','deepseek','minimax','claude','codex'] as ConnectionId[]){
-  const requests:{url:string;body:any}[]=[];deps.fetcher=async(input,init)=>{if(init?.method==='GET')return Response.json({data:[{id:'default-fixture',is_default:true}]});if(/input_tokens|count_tokens/.test(String(input)))return Response.json({input_tokens:4});requests.push({url:String(input),body:JSON.parse(String(init?.body))});return Response.json(id==='claude'?{content:[{type:'text',text:'答案'}]}:id==='codex'?{output:[{content:[{type:'output_text',text:'答案'}]}]}:{choices:[{message:{content:'答案'}}]});};await saveAgentConnection(id,{mode:'api',enabled:true,apiKey:KEY},deps);assert.equal((await testUnifiedConnection(id,deps)).ok,true);assert.equal(await runConnectionText(id,'纯文字提示','default',undefined,deps),'答案');assert.equal(requests.length,1);assert.equal(requests[0].body.model,'default-fixture');assert.ok(!('tools' in requests[0].body));
+  const requests:{url:string;body:any}[]=[];deps.fetcher=async(input,init)=>{if(init?.method==='GET')return Response.json({data:[{id:'default-fixture',is_default:true}]});if(/input_tokens|count_tokens/.test(String(input)))return Response.json({input_tokens:4});requests.push({url:String(input),body:JSON.parse(String(init?.body))});return Response.json(id==='claude'?{content:[{type:'text',text:'答案'}]}:id==='codex'?{id:'resp_fixture',object:'response',status:'completed',output:[{type:'message',content:[{type:'output_text',text:'答案'}]}]}:{choices:[{message:{content:'答案'}}]});};await saveAgentConnection(id,{mode:'api',enabled:true,apiKey:KEY},deps);assert.equal((await testUnifiedConnection(id,deps)).ok,true);assert.equal(await runConnectionText(id,'纯文字提示','default',undefined,deps),'答案');assert.equal(requests.length,2);assert.equal(requests[0].body.model,'default-fixture');assert.equal(requests[1].body.model,'default-fixture');assert.ok(!('tools' in requests[0].body));
  }
 }));
 test('统一接入：待适配不会假装连通，CLI必须有真实登录结果',async()=>fixture(async(deps)=>{
@@ -53,18 +63,21 @@ test('一次性API连通：八家复用无生成协议，不读写配置/钥匙�
    if(/input_tokens|count_tokens/.test(route))return Response.json({input_tokens:3});
    if(route.endsWith('/get_voice'))return Response.json({system_voice:[]});
    if(/tasks|query\/video_generation/.test(route))return Response.json({items:[]});
+   if(/\/responses$/.test(route))return Response.json({id:'resp_fixture',object:'response',status:'completed',output:[{type:'message',content:[{type:'output_text',text:'好'}]}]});
+   if(/\/messages$/.test(route))return Response.json({content:[{type:'text',text:'好'}]});
+   if(/chat\/completions$/.test(route))return Response.json({choices:[{message:{content:'好'}}]});
    throw Error('禁止生成请求');
   }});
   assert.equal(result.ok,true,id);assert.ok(!JSON.stringify(result).includes(KEY));
  }
- assert.equal(seen.length,10);assert.equal(fs.readFileSync(configFile,'utf8'),'刻意损坏：一次性测试不得读取');assert.deepEqual(fs.readdirSync(dir),['connections.json']);
+ assert.equal(seen.length,13);assert.equal(fs.readFileSync(configFile,'utf8'),'刻意损坏：一次性测试不得读取');assert.deepEqual(fs.readdirSync(dir),['connections.json']);
  for(const code of [401,429,500]){const r=await testTransientConnection('codex',{transient:true,apiKey:KEY},{fetcher:async()=>new Response(KEY,{status:code})});assert.equal(r.ok,false);assert.ok(!JSON.stringify(r).includes(KEY));}
  const bad=await testTransientConnection('codex',{transient:true,apiKey:KEY,baseUrl:'https://'+KEY+'@relay.invalid'});assert.equal(bad.ok,false);assert.ok(!JSON.stringify(bad).includes(KEY));
 }));
 
 test('一次性POST测试连接入口：两版共用，Standard拒绝Pro服务，配置与钥匙串不参与',async()=>fixture(async(_deps,dir)=>{
  const {handleAgentConnectionsApi}=await import('./agent-connections-api.ts');let calls=0;
- const provider=http.createServer((req,res)=>{calls++;assert.equal(req.headers.authorization,`Bearer ${KEY}`);res.setHeader('Content-Type','application/json');res.end(JSON.stringify(req.url?.endsWith('models')?{data:[{id:'fixture-model'}]}:{input_tokens:3}));});
+ const provider=http.createServer((req,res)=>{calls++;assert.equal(req.headers.authorization,`Bearer ${KEY}`);res.setHeader('Content-Type','application/json');res.end(JSON.stringify(req.url?.endsWith('models')?{data:[{id:'fixture-model'}]}:{id:'resp_fixture',object:'response',status:'completed',output:[{type:'message',content:[{type:'output_text',text:'好'}]}]}));});
  const app=http.createServer((req,res)=>{void handleAgentConnectionsApi(req,res,req.url!.split('/').filter(Boolean),req.headers['x-test-edition']!=='Standard')});
  await new Promise<void>(r=>provider.listen(0,'127.0.0.1',r));await new Promise<void>(r=>app.listen(0,'127.0.0.1',r));
  try{
@@ -75,19 +88,19 @@ test('一次性POST测试连接入口：两版共用，Standard拒绝Pro服务�
 }));
 
 test('API轻活401撤销连接，新密钥测试成功可恢复，403权限拒绝不算未登录',async()=>fixture(async(deps)=>{
- deps.fetcher=async()=>Response.json({data:[{id:'fixture-model'}]});
+ deps.fetcher=async(input,init)=>answer(input,init);
  await saveAgentConnection('kimi',{mode:'api',apiKey:KEY},deps);assert.equal((await testUnifiedConnection('kimi',deps)).ok,true);
  deps.fetcher=async()=>new Response('',{status:403});
  await assert.rejects(runConnectionText('kimi','纯文字','fixture-model',undefined,deps),/权限/);assert.equal(getConnectionConfig('kimi').connected,true);assert.equal(getConnectionConfig('kimi').authRejectedAt,undefined);
  deps.fetcher=async()=>new Response('',{status:401});
  await assert.rejects(runConnectionText('kimi','纯文字','fixture-model',undefined,deps),/凭据/);assert.equal(getConnectionConfig('kimi').connected,false);assert.ok(getConnectionConfig('kimi').authRejectedAt);
  await saveAgentConnection('kimi',{apiKey:KEY+'new'},deps);assert.equal(getConnectionConfig('kimi').connected,false);
- deps.fetcher=async()=>Response.json({data:[{id:'fixture-model'}]});assert.equal((await testUnifiedConnection('kimi',deps)).ok,true);assert.equal(getConnectionConfig('kimi').authRejectedAt,undefined);
+ deps.fetcher=async(input,init)=>answer(input,init);assert.equal((await testUnifiedConnection('kimi',deps)).ok,true);assert.equal(getConnectionConfig('kimi').authRejectedAt,undefined);
 }));
 
 
 test('API模型繁忙单独归类且保留登录，裸503不猜繁忙，错误读取有界且不泄露原文',async()=>fixture(async(deps)=>{
- deps.fetcher=async()=>Response.json({data:[{id:'fixture-model'}]});
+ deps.fetcher=async(input,init)=>answer(input,init);
  await saveAgentConnection('kimi',{mode:'api',apiKey:KEY},deps);assert.equal((await testUnifiedConnection('kimi',deps)).ok,true);
  for(const message of ['Selected model is at capacity. Please try a different model.','overloaded']){
   deps.fetcher=async()=>Response.json({error:{message:message+' private@example.com '+KEY}},{status:503});
@@ -106,7 +119,7 @@ test('拒绝和恢复发送无账号的版本通知，晚到失败不能覆盖�
  const {onAgentConnectionStatusChanged,markAgentCredentialsRejected}=await import('./agent-connections.ts');
  const events:unknown[]=[];const off=onAgentConnectionStatusChanged(event=>events.push(event));
  try{
-  deps.fetcher=async()=>Response.json({data:[{id:'fixture-model'}]});
+  deps.fetcher=async(input,init)=>answer(input,init);
   await saveAgentConnection('kimi',{mode:'api',apiKey:KEY},deps);await testUnifiedConnection('kimi',deps);
   const connectedRevision=getConnectionConfig('kimi').revision!;assert.deepEqual(events,[{id:'kimi',revision:connectedRevision}]);
   markAgentCredentialsRejected('kimi','api',connectedRevision);const rejectedRevision=getConnectionConfig('kimi').revision!;assert.ok(rejectedRevision>connectedRevision);

@@ -5,6 +5,7 @@ import {z} from 'zod';
 import {bodyJson,sendJson} from './http.ts';
 import {CONNECTION_IDS,connectionDefinition} from '../shared/agent-connections.ts';
 import {listAgentConnections,getConnectionStatus,saveAgentConnection,testUnifiedConnection,testTransientConnection,refreshConnectionModels,deleteConnectionKey,refreshAgentConnection,onAgentConnectionStatusChanged,getConnectionConfig} from './agent-connections.ts';
+import {agentFailureCodeFromCliOutput} from './agent-failures.ts';
 import {agentLoginManager} from './agent-login.ts';
 /** 只有本机同源页面可写密钥、测试网络或启用命令行。两个版本只在可见范围上不同。 */
 export async function handleAgentConnectionsApi(req:IncomingMessage,res:ServerResponse,parts:string[],includeServices=true){
@@ -42,5 +43,8 @@ export async function handleAgentConnectionsApi(req:IncomingMessage,res:ServerRe
   else if(parts.length===3&&parts[2]==='key'&&req.method==='DELETE')result=await deleteConnectionKey(id);
   else return reply(405,{ok:false,error:'接入操作不存在'});
   return reply(200,{ok:true,result});
- }catch(error){return reply(400,{ok:false,error:error instanceof z.ZodError?'接入参数不正确':error instanceof Error?error.message:'接入操作失败'});}
+ }catch(error){const message=error instanceof z.ZodError?'接入参数不正确':error instanceof Error?error.message:'接入操作失败';
+  // 失败一律带同一套 code，前端与 CLI 用同一批中文说法；不含原始响应或密钥。
+  const code=(error as {code?:string})?.code??(error instanceof z.ZodError?'other':agentFailureCodeFromCliOutput(message));
+  return reply(400,{ok:false,error:message,code});}
 }

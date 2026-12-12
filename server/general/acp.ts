@@ -9,6 +9,7 @@ import {spawn} from 'node:child_process';
 import {agentAcpArgs,connectionDefinition,CONNECTION_DEFINITIONS,type AgentConnectionId} from '../../shared/agent-connections.ts';
 import type {GeneralStep,GeneralAgentErrorKind} from '../../src/general/general-contract.ts';
 import {assertAgentExecutionAllowed,getConnectionConfig} from '../agent-connections.ts';
+import {agentFailure,agentFailureCodeFromCliOutput} from '../agent-failures.ts';
 import {isClaudeExecutable} from '../agent-roster.ts';
 import {descendants,type CodexProcess} from './codex.ts';
 import {advance,applyCodexEvent,type EventOutcome,type Usage} from './events.ts';
@@ -34,14 +35,9 @@ export function classifyAgentFailure(error:unknown):AgentFailure {
  const silent=CONNECTION_DEFINITIONS.find(agent=>agent.kind==='agent'&&text.startsWith(`${agent.name}没有回应`));
  if(silent)return noAgentResponse(silent.id as AgentConnectionId);
  const excerpt=redactAcpText(text||'').replace(/\s+/g,' ').slice(0,240);
- // Explicit exhausted-quota codes override HTTP 429; a bare 429 is only transient throttling.
- const kind:AgentFailure['kind']=/insufficient_quota|quota.{0,25}(?:exhaust|exceed)|(?:credit|balance).{0,25}(?:insufficient|exhaust|deplet)|(?:额度|余额).{0,12}(?:不足|耗尽|用完)|payment_required|\b402\b/i.test(text)?'quota'
-  :/(?:subscription|plan).{0,50}(?:not include|does not include|not support|not cover)|(?:model).{0,40}(?:not available.{0,20}(?:plan|subscription))|(?:订阅|套餐).{0,20}(?:不含|不包含|不支持|无权)|model_not_allowed/i.test(text)?'model-plan'
-  :/auth_required|authentication[_ ]required|missing.{0,15}(?:key|credential|token)|invalid[_ ](?:api[_ ]?key|credential)|(?:缺少|未配置|无效|过期).{0,12}(?:密钥|凭据)|(?:密钥|凭据).{0,12}(?:缺失|未配置|过期)|not (?:logged in|authenticated)|\b401\b/i.test(text)?'credentials'
-  :/at[ _-]+capacity|overload(?:ed)?|(?:模型|服务).{0,12}(?:繁忙|忙碌)|(?:繁忙|忙碌).{0,12}模型/i.test(text)?'busy'
-  :/\b429\b|rate[_ -]?limit|too many requests|请求过于频繁/i.test(text)?'rate-limit':'other';
- const message={quota:'智能体额度或余额已用完，请到该服务商补充额度，或选择其他已接通的智能体。',credentials:'智能体缺少有效登录凭据，请在设置中重新登录或补充 API 密钥。','model-plan':'当前订阅不包含所选模型，请在工程中改选可用模型，或到服务商调整套餐。','rate-limit':'智能体暂时限流，请稍后重试。',busy:'这个模型现在繁忙，可以稍后重试或换个模型/智能体',other:'智能体本轮未完成，请查看运行记录并重试。'}[kind];
- return {kind,message,excerpt};
+ // CLI 的 stderr/stdout 与 API 的 HTTP 错误共用一套 code 与中文说明，原始输出只进脱敏摘录。
+ const kind=agentFailureCodeFromCliOutput(text);
+ return {kind,message:agentFailure(kind).message,excerpt};
 }
 
 /** Resolve symlink ancestors even when the final output does not exist yet. */

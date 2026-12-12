@@ -57,35 +57,36 @@ test('任务35：本地模拟 Responses 只对 404/405/501 回退一次，测试
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const baseUrl=`http://127.0.0.1:${(server.address() as {port:number}).port}/v1`;
  try{
   for(status of [404,405,501]){
-   save('codex',{baseUrl,model:'chosen-model'});requests.length=0;const result=await testUnifiedConnection('codex',deps);assert.equal(result.ok,true);assert.match(result.connection.message!,/一次最小请求.*极少量额度/);
-   assert.deepEqual(requests.map(r=>r.route),['/v1/models','/v1/responses/input_tokens','/v1/responses']);
-   assert.deepEqual(requests[2].body,{model:'chosen-model',input:'Hi',max_output_tokens:16,store:false});
+   save('codex',{baseUrl,model:'chosen-model'});requests.length=0;const result=await testUnifiedConnection('codex',deps);assert.equal(result.ok,true);assert.match(result.message,/一次最小请求.*极少量额度/);
+   assert.deepEqual(requests.map(r=>r.route),['/v1/models','/v1/responses']);
+   assert.deepEqual(requests[1].body,{model:'chosen-model',input:'Hi',max_output_tokens:16,store:false});
+   assert.equal(result.probe?.model,'chosen-model');assert.equal(result.probe?.chars,1);
    const launch=await resolveAgentConnectionLaunch('codex',{},deps,'default');assert.equal(launch.model,'chosen-model');
    assert.equal(await runConnectionText('codex','轻活','default',undefined,deps),'好');assert.equal(requests.at(-1)!.body.model,launch.model);
   }
-  for(status of [401,403,429,500,502,503]){
-   save('codex',{baseUrl,model:'chosen-model'});requests.length=0;const result=await testUnifiedConnection('codex',deps);assert.equal(result.ok,false);assert.equal(requests.length,2);assert.ok(!JSON.stringify(result).includes(KEY));
+  for(fallbackStatus of [401,403,429,500,502,503]){
+   save('codex',{baseUrl,model:'chosen-model'});requests.length=0;const result=await testUnifiedConnection('codex',deps);assert.equal(result.ok,false);assert.equal(requests.length,2);assert.ok(result.code);assert.ok(!JSON.stringify(result).includes(KEY));
   }
   status=404;fallbackStatus=404;save('codex',{baseUrl,model:'chosen-model'});requests.length=0;
-  const unsupported=await testUnifiedConnection('codex',deps);assert.equal(unsupported.error,'这个接口不支持 Responses 协议，不能用于出片');assert.equal(requests.length,3);
+  const unsupported=await testUnifiedConnection('codex',deps);assert.equal(unsupported.error,'这个接口不支持 Responses 协议，不能用于出片');assert.equal(requests.length,2);
   fallbackStatus=200;invalid=true;save('codex',{baseUrl,model:'chosen-model'});assert.match((await testUnifiedConnection('codex',deps)).error!,/返回结构不正确/);
-  invalid=false;save('codex',{baseUrl,model:'default'});requests.length=0;assert.equal((await testUnifiedConnection('codex',deps)).ok,true);assert.equal(requests.length,3);
+  invalid=false;save('codex',{baseUrl,model:'default'});requests.length=0;assert.equal((await testUnifiedConnection('codex',deps)).ok,true);assert.equal(requests.length,2);
   status=200;save('codex',{baseUrl,model:'chosen-model'});requests.length=0;assert.equal((await testUnifiedConnection('codex',deps)).ok,true);assert.equal(requests.length,2);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))}
 }));
 
-test('任务35：计数超时不回退，官方计数成功不生成，回退失败不伪报成功',async()=>fixture(async(save,deps)=>{
+test('任务35：接通测试只发一次最小请求，超时/鉴权/限流/格式与坏结构都不伪报成功',async()=>fixture(async(save,deps)=>{
  for(const failure of ['timeout','401','429','500','invalid'] as const){
   let calls=0;save('codex',{model:'chosen'});
   const result=await testUnifiedConnection('codex',{...deps,fetcher:async(_input,init)=>{
-   calls++;if(calls===1)return Response.json({data:[{id:'chosen'}]});if(calls===2)return new Response('',{status:404});
-   if(failure==='timeout')throw Error('network timeout');if(failure==='invalid')return Response.json({id:'bad',object:'response',status:'failed',output:[]});
+   calls++;if(calls===1)return Response.json({data:[{id:'chosen'}]});
+   if(failure==='timeout')throw Error('network timeout for operator@example.com');if(failure==='invalid')return Response.json({id:'bad',object:'response',status:'failed',output:[]});
    assert.equal(JSON.parse(String(init?.body)).model,'chosen');return new Response('',{status:Number(failure)});
-  }});assert.equal(result.ok,false);assert.equal(calls,3);
+  }});assert.equal(result.ok,false,`${failure} 不能伪报成功`);assert.equal(calls,2);assert.ok(result.code);assert.ok(!JSON.stringify(result).includes('operator@example.com'));
  }
  let calls=0;save('codex',{model:'chosen'});
- const timed=await testUnifiedConnection('codex',{...deps,fetcher:async()=>{calls++;if(calls===1)return Response.json({data:[{id:'chosen'}]});throw Error('timeout')}});assert.equal(timed.ok,false);assert.match(timed.error!,/超时/);assert.equal(calls,2);
- calls=0;save('codex',{});const official=await testUnifiedConnection('codex',{...deps,fetcher:async()=>{calls++;return Response.json(calls===1?{data:[{id:'listed-without-default'}]}:{input_tokens:2})}});assert.equal(official.ok,true);assert.equal(calls,2);assert.match(official.connection.message!,/未运行生成任务/);
+ const timed=await testUnifiedConnection('codex',{...deps,fetcher:async()=>{calls++;if(calls===1)return Response.json({data:[{id:'chosen'}]});throw Error('timeout')}});assert.equal(timed.ok,false);assert.match(timed.error!,/超时/);assert.equal(timed.code,'timeout');assert.equal(calls,2);
+ calls=0;save('codex',{});const official=await testUnifiedConnection('codex',{...deps,fetcher:async()=>{calls++;return Response.json(calls===1?{data:[{id:'listed-without-default'}]}:{id:'resp_fixture',object:'response',status:'completed',output:[{type:'message',content:[{type:'output_text',text:'好'}]}]})}});assert.equal(official.ok,true);assert.equal(calls,2);assert.equal(official.probe?.model,'listed-without-default');assert.match(official.message,/一次最小请求/);
 }));
 
 test('任务35：第三方接口没标默认模型时，测试连接用列表第一个模型验证，一次性测试也能通过',async()=>{
@@ -120,14 +121,14 @@ test('接口地址：去掉多填的路径，已保存的旧地址和启动 Clau
 
 test('中转站：截图里的完整地址能测通，请求不再叠路径',async()=>fixture(async(save,deps)=>{
  const calls:string[]=[];save('claude',{baseUrl:'https://www.k98.top/v1/messages',model:'relay-model',connected:false});
- const result=await testUnifiedConnection('claude',{...deps,fetcher:relay(url=>/^https:\/\/www\.k98\.top\/v1\/(models|messages\/count_tokens)$/.test(url),relayReply,calls)});
- assert.equal(result.ok,true,result.error);assert.deepEqual(calls,['https://www.k98.top/v1/models','https://www.k98.top/v1/messages/count_tokens']);
+ const result=await testUnifiedConnection('claude',{...deps,fetcher:relay(url=>/^https:\/\/www\.k98\.top\/v1\/(models|messages)$/.test(url),relayReply,calls)});
+ assert.equal(result.ok,true,result.error);assert.deepEqual(calls,['https://www.k98.top/v1/models','https://www.k98.top/v1/messages']);
 }));
 
 test('中转站：没有模型列表或计数接口时，手填模型走最小请求；没填模型明确提示',async()=>fixture(async(save,deps)=>{
  const onlyMessages=(url:string)=>url==='https://r.example/v1/messages';
  save('claude',{baseUrl:'https://r.example',model:'relay-model',connected:false});
- const manual=await testUnifiedConnection('claude',{...deps,fetcher:relay(onlyMessages,relayReply)});assert.equal(manual.ok,true,manual.error);assert.match(manual.connection.message||'',/最小请求/);
+ const manual=await testUnifiedConnection('claude',{...deps,fetcher:relay(onlyMessages,relayReply)});assert.equal(manual.ok,true,manual.error);assert.match(manual.message||'',/最小请求/);
  save('claude',{baseUrl:'https://r.example',model:'default',connected:false});
  const noModel=await testUnifiedConnection('claude',{...deps,fetcher:relay(onlyMessages,relayReply)});assert.equal(noModel.ok,false);assert.match(noModel.error||'',/手动填写模型/);
  save('kimi',{baseUrl:'https://r.example/v1',model:'relay-model',connected:false});

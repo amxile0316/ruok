@@ -92,10 +92,12 @@ test('错误绑定 Claude 的路径、符号链接和硬链接不能作为其他
 });
 
 
-test('十家智能体共享明确的 ACP/登录命令；DeepSeek 用官方 ACP profile、不提供登录命令',()=>{
- assert.equal(AGENT_CONNECTION_IDS.length,10);
+test('十一家智能体共享明确的 ACP/登录命令；DeepSeek 用官方 ACP profile、不提供登录命令，豆包只有 API 密钥',()=>{
+ assert.equal(AGENT_CONNECTION_IDS.length,11);
  for(const id of AGENT_CONNECTION_IDS){
   const def=connectionDefinition(id);
+  // 豆包 · 火山方舟官方没有命令行：这条用例只核对命令行参数，所以它不该有 ACP 或登录命令。
+  if(!def.cliNames.length){assert.equal(def.heavySupported,false);assert.equal(agentAcpArgs(id),undefined);assert.equal(agentCliLoginArgs(id),undefined);continue;}
   if(id==='deepseek'){assert.equal(def.heavySupported,true);assert.deepEqual(agentAcpArgs(id),['--profile','acp']);assert.equal(agentCliLoginArgs(id),undefined);continue;}
   assert.equal(def.heavySupported,true);
   assert.ok(agentCliLoginArgs(id));

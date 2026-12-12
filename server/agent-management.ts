@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileAsync} from './proc.ts';
-import {connectionDefinition,type ConnectionId,type AgentConnectionId,type ConnectionView} from '../shared/agent-connections.ts';
+import {connectionDefinition,isRelay,type ConnectionId,type AgentConnectionId,type ConnectionView} from '../shared/agent-connections.ts';
 import {assertAgentExecutionAllowed,detectConnectionExecutable,getConnectionConfig,refreshAgentConnection,saveAgentConnection,markAgentCredentialsRejected,setAgentAccountChanging} from './agent-connections.ts';
 import {ROSTER_AGENTS,isClaudeExecutable,rosterExecutableCandidates} from './agent-roster.ts';
 import {CODEX_INSTALL_COMMAND} from './agent-installations.ts';
@@ -28,6 +28,28 @@ const detect=(id:ConnectionId,deps:AgentManagementDeps)=>(deps.detect??detectCon
 const refresh=(id:ConnectionId,deps:AgentManagementDeps)=>(deps.refresh??refreshAgentConnection)(id);
 const allowed=(id:ConnectionId,deps:AgentManagementDeps)=>(deps.assertAllowed??assertAgentExecutionAllowed)(id);
 
+/** 复制给人工排查的纯文本：接口地址只留协议与主机，路径、用户目录、令牌一律不出现。 */
+function diagnosticsText(id:ConnectionId,definition:ReturnType<typeof connectionDefinition>,home:string,candidates:{path:string;status:string}[],configured:string){
+ const config=getConnectionConfig(id);
+ const origin=(value:string)=>{try{const url=new URL(value);return `${url.protocol}//${url.host}`;}catch{return '未填写或不合法';}};
+ const short=(value:string)=>value.startsWith(home)?`~${value.slice(home.length)}`:value;
+ const tasks=Object.entries(config.tasks??{}).flatMap(([module,choice])=>choice?[`${module}=${choice.model}/${choice.effort}`]:[]);
+ const scrub=(value:string)=>value.replace(/\b(?:sk|pk|sess|token|key)-[\w-]{4,}/gi,'[已隐藏]').replace(/\bBearer\s+\S+/gi,'Bearer [已隐藏]');
+ return scrub([
+  'RUOK 接入诊断（已脱敏：密钥、令牌、接口地址的路径都不显示）',
+  `接入项：${definition.name}（${id}）`,
+  `方式：${config.mode==='api'?'API 密钥':'命令行 · 账号登录'}`,
+  `接法：${definition.protocol}`,
+  `接口：${config.mode==='api'?`${origin(config.baseUrl)}${definition.kind==='agent'?(isRelay(id,config.baseUrl)?' · 中转站':' · 官方'):''}`:'未使用接口地址'}`,
+  `密钥：${config.hasKey?'已保存（内容不显示）':'未保存'}`,
+  `模型：${config.model||'default'}${config.models.length?` · 已读到 ${config.models.length} 个`:' · 未读取'}`,
+  `任务级选择：${tasks.length?tasks.join('，'):'未单独设置'}`,
+  `命令行路径：${configured?short(configured):'自动检测'}`,
+  '候选程序：',
+  ...(candidates.length?candidates.map(item=>`  ${short(item.path)} · ${item.status}`):['  未找到']),
+  `最近一次检查：${config.message||'尚未测试'}${config.checkedAt?`（${config.checkedAt}）`:''}`,
+ ].join('\n'));
+}
 /** Read-only path inventory: does not run --version, authentication or a generated prompt. */
 export function getAgentDiagnostics(id:ConnectionId,options:{home?:string;env?:NodeJS.ProcessEnv;configured?:string}={}){
  assertAgent(id);
@@ -48,8 +70,10 @@ export function getAgentDiagnostics(id:ConnectionId,options:{home?:string;env?:N
   }}catch{}
  }
  if(configured)candidates=[configured];
+ const inventory=[...new Set(candidates)].filter(value=>path.isAbsolute(value)).map(file=>{let status:'missing'|'executable'|'invalid'='missing';try{const stat=fs.statSync(file);fs.accessSync(file,fs.constants.X_OK);status=stat.isFile()?'executable':'invalid';}catch{}if(status==='executable'&&id!=='claude'&&isClaudeExecutable(file,env,getConnectionConfig('claude').cliPath))status='invalid';return {path:file,status};});
  return {id,name:definition.name,mode:configured?'manual':'auto',acpVerification:definition.acpVerification,notice:definition.acpNote,
-  candidates:[...new Set(candidates)].filter(value=>path.isAbsolute(value)).map(file=>{let status:'missing'|'executable'|'invalid'='missing';try{const stat=fs.statSync(file);fs.accessSync(file,fs.constants.X_OK);status=stat.isFile()?'executable':'invalid';}catch{}if(status==='executable'&&id!=='claude'&&isClaudeExecutable(file,env,getConnectionConfig('claude').cliPath))status='invalid';return {path:file,status};})};
+  candidates:inventory,
+  text:diagnosticsText(id,definition,home,inventory,configured)};
 }
 
 /** Validate a manual binary in an empty temporary cwd before persisting any path. */
