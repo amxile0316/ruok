@@ -136,7 +136,7 @@ test('首次加载迁移旧作品，ID、日期和指标不变，旧键保留且
   const result=loadOperations(storage);
   assert.ok(result.ok);
   assert.equal(result.migrated,true);
-  assert.deepEqual(result.state,{version:1,profiles:[],drafts:[],works:[{...legacyWork,publicationSource:'legacy'}]});
+  assert.deepEqual(result.state,{version:2,profiles:[],drafts:[],works:[{...legacyWork,publicationSource:'legacy'}]});
   assert.equal(result.state.works[0].id,'old-id');
   assert.equal(result.state.works[0].publishedAt,'2024/01/02');
   assert.equal(result.state.works[0].views,0);
@@ -148,7 +148,7 @@ test('首次加载迁移旧作品，ID、日期和指标不变，旧键保留且
 
 test('损坏或不支持的新存储返回明确错误，load 不回退、不覆盖任何键',()=>{
   const oldRaw=JSON.stringify([legacyWork]);
-  const cases=[{raw:'{bad',code:'invalid-json'},{raw:JSON.stringify({version:2,profiles:[],drafts:[],works:[]}),code:'unsupported-version'}] as const;
+  const cases=[{raw:'{bad',code:'invalid-json'},{raw:JSON.stringify({version:3,profiles:[],drafts:[],works:[]}),code:'unsupported-version'}] as const;
   for(const item of cases){
     const storage=new MemoryStorage({[OPERATIONS_STORAGE_KEY]:item.raw,[LEGACY_WORKS_STORAGE_KEY]:oldRaw});
     const result=loadOperations(storage);
