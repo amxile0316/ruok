@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { standardApi } from './standard/api.ts';
+import { closeMetricsDatabase } from './metrics/db.ts';
+
+const ENV = ['RUOK_METRICS_DB', 'OPENTAKE_STANDARD_USER_DATA', 'LINKREADER_SYSTEM_SETTINGS_FILE', 'LINK_READER_PROJECTS_DIR'];
+
+/** 整个服务端都指到临时目录：运营库、系统设置、工程目录都不碰真实用户数据。 */
+function fixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruok-metrics-api-'));
+  const before = ENV.map(name => process.env[name]);
+  process.env.RUOK_METRICS_DB = path.join(dir, 'metrics.db');
+  process.env.OPENTAKE_STANDARD_USER_DATA = dir;
+  process.env.LINKREADER_SYSTEM_SETTINGS_FILE = path.join(dir, 'settings.json');
+  process.env.LINK_READER_PROJECTS_DIR = path.join(dir, 'projects');
+  return {
+    done() {
+      closeMetricsDatabase();
+      ENV.forEach((name, index) => {
+        const value = before[index];
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      });
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+const CSV = [
+  '日期,平台,平台作品id,播放,点赞,评论,收藏,转发',
+  '2026-12-01,小红书,note-1,1200,80,12,30,6',
+  '2026-12-02,小红书,note-1,2000,140,20,44,9',
+  '2026-12-02,B站,v-1,1.2万,"1,234",60,210,18',
+].join('\n');
+
+test('运营数据 API 冒烟：导入 → 按天 → 单作品序列 → 导出 CSV', async () => {
+  const f = fixture();
+  const server = http.createServer((req, res) => void standardApi(req, res, () => { res.statusCode = 404; res.end(); }));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const imported = await fetch(`${base}/api/metrics/import`, { method: 'POST', body: JSON.stringify({ csv: CSV, source: 'csv' }) }).then(response => response.json());
+    assert.equal(imported.ok, true);
+    assert.deepEqual(imported.result, { inserted: 3, updated: 0, rejected: [] });
+
+    const again = await fetch(`${base}/api/metrics/import`, { method: 'POST', body: JSON.stringify({ csv: CSV }) }).then(response => response.json());
+    assert.deepEqual({ inserted: again.result.inserted, updated: again.result.updated }, { inserted: 0, updated: 3 });
+
+    const works = await fetch(`${base}/api/metrics/works?from=2026-12-01&to=2026-12-31`).then(response => response.json());
+    assert.equal(works.ok, true);
+    assert.deepEqual(works.result.days.map((day: { day: string }) => day.day), ['2026-12-02', '2026-12-01']);
+    assert.equal(works.result.days[0].works.length, 2);
+    assert.equal(works.result.days[1].works[0].platformWorkId, 'note-1');
+
+    const filtered = await fetch(`${base}/api/metrics/works?platform=B%E7%AB%99`).then(response => response.json());
+    assert.deepEqual(filtered.result.days.map((day: { day: string }) => day.day), ['2026-12-02']);
+    assert.equal(filtered.result.days[0].works[0].platform, 'bilibili');
+    assert.equal(filtered.result.days[0].works[0].views, 12000);
+
+    const series = await fetch(`${base}/api/metrics/works/note-1/series`).then(response => response.json());
+    assert.equal(series.ok, true);
+    assert.deepEqual(series.result.points.map((point: { day: string; views: number }) => [point.day, point.views]), [['2026-12-01', 1200], ['2026-12-02', 2000]]);
+
+    const exported = await fetch(`${base}/api/metrics/export.csv`);
+    assert.equal(exported.status, 200);
+    assert.match(exported.headers.get('content-type') ?? '', /text\/csv/);
+    const text = await exported.text();
+    const lines = text.replace(/^\uFEFF/, '').trim().split('\n');
+    assert.equal(lines[0], 'day,platform,platform_work_id,work_id,views,likes,comments,saves,shares,extra_json,source,collected_at');
+    assert.equal(lines.length, 4);
+    assert.ok(text.includes('2026-12-02,bilibili,v-1,,12000,1234,60,210,18,'), text);
+
+    const rows = await fetch(`${base}/api/metrics/import`, {
+      method: 'POST',
+      body: JSON.stringify({ source: 'manual', rows: [{ day: '2026-12-03', platform: '抖音', platformWorkId: 'd-1', views: 5 }, { day: '不是日期', platform: '抖音', platformWorkId: 'd-2' }] }),
+    }).then(response => response.json());
+    assert.deepEqual(rows.result, { inserted: 1, updated: 0, rejected: [{ line: 2, error: '日期「不是日期」无法解析，请用 YYYY-MM-DD' }] });
+
+    const followers = await fetch(`${base}/api/metrics/followers`).then(response => response.json());
+    assert.deepEqual(followers.result.points, []);
+
+    const badDate = await fetch(`${base}/api/metrics/works?from=2026/12/01`);
+    assert.equal(badDate.status, 400);
+    assert.match((await badDate.json()).error, /YYYY-MM-DD/);
+
+    const unknown = await fetch(`${base}/api/metrics/nope`);
+    assert.equal(unknown.status, 404);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    f.done();
+  }
+});
