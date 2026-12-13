@@ -3,6 +3,7 @@ import { bodyJson, sendJson } from './http.ts';
 import { metricsDatabase } from './metrics/db.ts';
 import { ensureMetricsSchema } from './metrics/migrate.ts';
 import { importCsv, normalizePlatform, parseCount, parseDay, upsertRows, type ImportRejection, type MetricRow } from './metrics/importer.ts';
+import { buildBoard } from './metrics-board.ts';
 import { SNAPSHOT_COLUMNS } from './metrics/schema.ts';
 import { METRIC_SOURCES, type MetricsSource } from '../src/analytics/model.ts';
 
@@ -150,6 +151,10 @@ export async function handleMetricsApi(req: IncomingMessage, res: ServerResponse
     return value;
   };
   try {
+    // days 缺省 30、上限 180；非法值由 buildBoard 抛中文错误，这里统一成 400。
+    if (parts[0] === 'board' && parts.length === 1 && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, result: buildBoard({ days: params.get('days') ?? undefined, platform: params.get('platform') ?? undefined }) });
+    }
     if (parts[0] === 'works' && req.method === 'GET') {
       if (parts.length === 1) return sendJson(res, 200, { ok: true, result: worksByDay({ from: day('from'), to: day('to'), platform: params.get('platform') ?? undefined }) });
       if (parts.length === 3 && parts[2] === 'series') return sendJson(res, 200, { ok: true, result: workSeries(parts[1], params.get('platform') ?? undefined) });

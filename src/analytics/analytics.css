@@ -152,3 +152,56 @@ html[data-ui-theme=umbra] .an-kpis b { color: var(--ruok-ink); }
 
 .an-advice ol { margin: 0; padding-left: 20px; color: var(--ruok-ink-2); font-size: 13px; line-height: 1.9; }
 .an-advice li::marker { color: var(--ruok-bronze-300); }
+
+/* 视图切换：看板 / 分析与录入，和文案发布页同一套标签形状。 */
+.an-viewtabs {
+  display: flex;
+  gap: 6px;
+  max-width: 1240px;
+  margin: 0 auto 16px;
+  padding: 5px;
+  overflow-x: auto;
+  border: 1px solid var(--ruok-line);
+  border-radius: var(--rk-r-3, 10px);
+  background: var(--an-card);
+  box-shadow: var(--an-glow);
+}
+.an-viewtab { flex: 1 0 max-content; padding: 9px 18px; border: 1px solid transparent; border-radius: var(--rk-r-2, 6px); background: transparent; color: var(--ruok-muted); font-size: 13px; cursor: pointer; }
+.an-viewtab:hover { color: var(--ruok-ink); background: var(--an-raise); }
+.an-viewtab[aria-selected="true"] { border-color: var(--ruok-line-2); background: var(--ruok-accent-soft); color: var(--ruok-bronze-200); font-weight: 600; }
+
+/* 看板：顶部周期与平台筛选、失败重试、指标卡环比。 */
+.bd-head { align-items: flex-end; flex-wrap: wrap; }
+.bd-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.bd-controls .an-tabs { margin-bottom: 0; }
+.bd-range button { padding: 5px 11px; }
+.bd-platform { min-width: 124px; }
+.bd-platform span { margin-bottom: 4px; }
+.bd-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--ruok-warning) 32%, var(--ruok-line)); border-radius: var(--rk-r-2, 6px); background: var(--an-raise); }
+.bd-error p { flex: 1 1 260px; margin: 0; color: var(--ruok-ink-2); font-size: 12.5px; line-height: 1.6; }
+
+.bd-delta { display: block; margin-top: 5px; font-size: 11.5px; font-style: normal; color: var(--ruok-muted); font-variant-numeric: tabular-nums; }
+.bd-delta--up { color: var(--ruok-verdigris-300); }
+.bd-delta--down { color: var(--ruok-warning); }
+.bd-delta--flat { color: var(--ruok-muted); }
+
+/* 双线趋势：y 轴刻度 + 日期刻度，空值断线，悬停看当天数值。 */
+.bd-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 0 0 8px; font-size: 11.5px; color: var(--ruok-ink-2); }
+.bd-legend i { display: inline-block; width: 16px; height: 2px; margin-right: 6px; vertical-align: middle; }
+.bd-legend .is-views { background: var(--ruok-bronze-300); }
+.bd-legend .is-interaction { background: var(--ruok-verdigris-500); }
+.bd-grid { stroke: var(--ruok-line); stroke-width: .6; stroke-dasharray: 3 4; }
+.bd-tick { fill: var(--ruok-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.bd-hit { fill: transparent; }
+.bd-line--views { stroke: var(--ruok-bronze-300); }
+.bd-line--interaction { stroke: var(--ruok-verdigris-500); }
+.bd-dot--views { fill: var(--ruok-bronze-200); }
+.bd-dot--interaction { fill: var(--ruok-verdigris-300); }
+
+.bd-bar { grid-template-columns: 96px minmax(0, 1fr) 100px; }
+.bd-bar b small { display: block; margin-top: 2px; font-size: 10px; color: var(--ruok-muted); }
+
+.bd-table th:nth-child(2),
+.bd-table td:nth-child(2) { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.bd-table th:first-child, .bd-table td:first-child { width: 28px; }
+.bd-table__title { color: var(--ruok-ink); }

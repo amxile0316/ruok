@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {fetchWorks,workFromSnapshot,worksFromDays,type FetchLike,type Snapshot} from './metrics-client.ts'
+import {fetchBoard,fetchWorks,workFromSnapshot,worksFromDays,type Board,type FetchLike,type Snapshot} from './metrics-client.ts'
 
 const snapshot = (patch: Partial<Snapshot> = {}): Snapshot => ({
   day: '2026-12-01', platform: 'xiaohongshu', platformWorkId: 'note-1', workId: null,
@@ -68,4 +68,36 @@ test('接口失败时抛错，调用方可以走回落路径；空结果给出�
 
   const nothing: FetchLike = async () => ({ok: true, json: async () => ({ok: true, result: {days: []}})})
   assert.deepEqual(await fetchWorks(nothing), {works: [], note: '服务端还没有入库数据'})
+})
+
+const board: Board = {
+  range: {from: '2026-12-07', to: '2026-12-13', days: 7},
+  cards: {
+    views: {value: 1200, previous: 0, delta: null},
+    interaction: {value: 128, previous: 0, delta: null},
+    engagementRate: {value: 128 / 1200, previous: null, delta: null},
+    follows: {value: 6, previous: 0, delta: null},
+  },
+  trend: [
+    {day: '2026-12-12', views: null, interaction: null, follows: null},
+    {day: '2026-12-13', views: 1200, interaction: 128, follows: 6},
+  ],
+  platforms: [{platform: 'xiaohongshu', platformName: '小红书', views: 1200, interaction: 128, engagementRate: 128 / 1200, works: 1}],
+  topWorks: [{platformWorkId: 'title:同标题', title: '同标题', platform: 'xiaohongshu', platformName: '小红书', views: 1200, interaction: 128, engagementRate: 128 / 1200, day: '2026-12-13'}],
+  health: {staleWorks: 0, titleFallbackWorks: 1, lastCollectedAt: '2026-12-13T01:02:03.000Z', emptyDays: 1},
+}
+
+test('看板取数：带 days 与平台参数，失败抛中文错误让界面给重试', async () => {
+  const urls: string[] = []
+  const ok: FetchLike = async input => { urls.push(input); return {ok: true, json: async () => ({ok: true, result: board})} }
+  assert.deepEqual(await fetchBoard({days: 7, platform: '小红书'}, ok), board)
+  assert.equal(urls[0], '/api/metrics/board?days=7&platform=%E5%B0%8F%E7%BA%A2%E4%B9%A6')
+  // 不传参数默认 30 天，也不带平台
+  await fetchBoard({}, ok)
+  assert.equal(urls[1], '/api/metrics/board?days=30')
+
+  const refused: FetchLike = async () => ({ok: false, json: async () => ({ok: false, error: 'days 超出范围：只支持 1 到 180 天，收到 0'})})
+  await assert.rejects(() => fetchBoard({days: 0}, refused), /days 超出范围/)
+  const empty: FetchLike = async () => ({ok: true, json: async () => ({ok: true})})
+  await assert.rejects(() => fetchBoard({}, empty), /看板接口不可用/)
 })

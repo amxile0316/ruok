@@ -5,6 +5,7 @@ import {fetchFollowers,fetchWorks,saveFollowers,type FollowerPoint} from './metr
 import {takeAnalyticsHandoff,topicsHandoffFromWork,writeTopicsHandoff,type AnalyticsHandoff} from '@/workspace/handoff'
 import {useOperations} from '@/operations/useOperations.ts'
 import {appendProfileMemory} from '@/operations/model.ts'
+import BoardPanel from './BoardPanel.tsx'
 import './analytics.css'
 
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`
@@ -46,10 +47,16 @@ function TrendChart({ works }: { works: Work[] }) {
   </svg>
 }
 
+const VIEWS: {id: 'board' | 'analysis'; label: string}[] = [
+  {id: 'board', label: '看板'},
+  {id: 'analysis', label: '分析与录入'},
+]
+
 export default function AnalyticsPage() {
   const navigate = useNavigate()
   const operations = useOperations()
   const localWorks = operations.state.works
+  const [view, setView] = useState<'board' | 'analysis'>('board')
   const [remoteWorks, setRemoteWorks] = useState<Work[] | null>(null)
   const [remoteNote, setRemoteNote] = useState('')
   const [rejected, setRejected] = useState<Rejection[]>([])
@@ -325,6 +332,26 @@ export default function AnalyticsPage() {
         <p className="an-toast" role="alert">{(operations.loadError ?? operations.saveError ?? operations.operationError)?.message}</p>
       )}
 
+      <nav className="an-viewtabs" aria-label="运营分析视图" role="tablist">
+        {VIEWS.map(item => (
+          <button
+            key={item.id}
+            id={`an-viewtab-${item.id}`}
+            type="button"
+            role="tab"
+            className="an-viewtab"
+            aria-selected={view === item.id}
+            aria-controls={`an-view-${item.id}`}
+            onClick={() => setView(item.id)}
+          >{item.label}</button>
+        ))}
+      </nav>
+
+      <div id={`an-view-${view}`} role="tabpanel" aria-labelledby={`an-viewtab-${view}`}>
+        {view === 'board' && <BoardPanel />}
+
+        {view === 'analysis' && <>
+
       {rejected.length > 0 && (
         <section className="an-panel an-stale">
           <div className="an-panel__head"><h2>导入被拒收 · {rejected.length} 行</h2><span className="an-hint">按行报错，改好 CSV 可以整批重导；已入库的只会更新，不会重复</span></div>
@@ -576,6 +603,8 @@ export default function AnalyticsPage() {
         <div className="an-panel__head"><h2>可执行建议</h2><span className="an-hint">按当前数据自动生成</span></div>
         <ol>{advice.map(line => <li key={line}>{line}</li>)}</ol>
       </section>
+      </>}
+      </div>
     </main>
   )
 }

@@ -96,6 +96,43 @@ export async function fetchFollowers(fetchImpl: FetchLike = fetch): Promise<Foll
 
 export type FollowerInput = {day: string; platform: string; total: number; gain?: number; loss?: number}
 
+/** 看板的四个指标卡：value 为 null 只在互动率（播放为 0）时出现，delta 为 null 表示没有可比周期。 */
+export type BoardCard = {value: number | null; previous: number | null; delta: number | null}
+/** 趋势点：没有数据的日期三项都是 null，界面必须断线而不是连到 0。 */
+export type BoardTrendPoint = {day: string; views: number | null; interaction: number | null; follows: number | null}
+export type BoardPlatform = {platform: string; platformName: string; views: number; interaction: number; engagementRate: number | null; works: number}
+export type BoardWork = {
+  platformWorkId: string
+  title: string
+  platform: string
+  platformName: string
+  views: number | null
+  interaction: number | null
+  engagementRate: number | null
+  day: string
+}
+export type BoardHealth = {staleWorks: number; titleFallbackWorks: number; lastCollectedAt: string | null; emptyDays: number}
+
+/** 服务端 GET /api/metrics/board 的返回结构，字段名以 server/metrics-board.ts 为准。 */
+export type Board = {
+  range: {from: string; to: string; days: number}
+  cards: {views: BoardCard; interaction: BoardCard; engagementRate: BoardCard; follows: BoardCard}
+  trend: BoardTrendPoint[]
+  platforms: BoardPlatform[]
+  topWorks: BoardWork[]
+  health: BoardHealth
+}
+
+/** 取看板聚合；days 缺省 30（服务端上限 180），platform 用中文名，服务端负责归一。 */
+export async function fetchBoard(query: {days?: number; platform?: string} = {}, fetchImpl: FetchLike = fetch): Promise<Board> {
+  const params = new URLSearchParams({days: String(query.days ?? 30)})
+  if (query.platform) params.set('platform', query.platform)
+  const response = await fetchImpl(`/api/metrics/board?${params.toString()}`, {cache: 'no-store'})
+  const data = await response.json() as {ok?: boolean; result?: Board; error?: string}
+  if (!response.ok || !data.ok || !data.result) throw Error(data.error || '看板接口不可用')
+  return data.result
+}
+
 /** 写一条账号粉丝（同一天同一平台服务端覆盖）；失败抛中文错误，界面直接展示。 */
 export async function saveFollowers(input: FollowerInput, fetchImpl: FetchLike = fetch): Promise<{day: string; platform: string; total: number | null}> {
   const response = await fetchImpl('/api/metrics/followers', {
