@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --experimental-strip-types --test --test-concurrency=4 server/*.test.ts && npm run test:desktop && npm run test:openscreen",
+    "test": "node --experimental-strip-types --test --test-concurrency=4 server/*.test.ts \"src/**/*.test.ts\" && npm run test:desktop && npm run test:openscreen",
     "build": "npm run build:native && npm run lint:motion && node scripts/build-desktop-ui.mjs",
     "build:native": "node scripts/build-windows-recording.mjs && node scripts/build-windows-compositor.mjs",
     "lint:motion": "node scripts/check-motion-tokens.mjs",

@@ -1,6 +1,6 @@
-import {useEffect,useMemo,useRef,useState} from 'react'
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {Link, useNavigate} from 'react-router'
-import {attribute,captureMetrics,emptyWork,METRICS_STALE_DAYS,metricsOf,parseCsv,pendingMetrics,PLATFORMS,staleWorks,summarize,suggestions,trend,type Work} from './model.ts'
+import {attribute,captureMetrics,emptyWork,METRICS_STALE_DAYS,metricsOf,parseCsv,pendingMetrics,PLATFORM_NAME_BY_ID,PLATFORMS,staleWorks,summarize,suggestions,trend,type PlatformId,type Work} from './model.ts'
 import {takeAnalyticsHandoff,topicsHandoffFromWork,writeTopicsHandoff,type AnalyticsHandoff} from '@/workspace/handoff'
 import {useOperations} from '@/operations/useOperations.ts'
 import {appendProfileMemory} from '@/operations/model.ts'
@@ -9,6 +9,74 @@ import './analytics.css'
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`
 const compact = (value: number) => (value >= 10000 ? `${(value / 10000).toFixed(1)} 万` : String(value))
 const sourceLabel = (source: Work['metricsSource']) => source === 'csv' ? 'CSV 导入' : source === 'api' ? '平台回采' : '手动录入'
+
+/** 服务端 GET /api/metrics/works 的一条快照，字段名与 server/metrics-api.ts 的 Snapshot 一致。 */
+type Snapshot = {
+  day: string
+  platform: string
+  platformWorkId: string
+  workId: string | null
+  views: number | null
+  likes: number | null
+  comments: number | null
+  saves: number | null
+  shares: number | null
+  extra: Record<string, unknown> | null
+  source: string
+  collectedAt: string
+}
+type Rejection = {line: string | number; error: string}
+type ImportedRows = {inserted: number; updated: number; rejected: Rejection[]}
+
+const amount = (value: number | null) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
+const numericExtra = (extra: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(extra).filter(([, value]) => typeof value === 'number' && Number.isFinite(value))) as Record<string, number>
+const extraNumber = (extra: Record<string, unknown> | null, key: string) => {
+  const value = extra?.[key]
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+/**
+ * 快照 → 界面作品行：缺失的指标按 0 收口（NaN 绝不进指标计算）。
+ * 标题优先用平台作品 ID；CSV 没给 ID 时服务端会退成 `title:标题`，这里还原成标题。
+ */
+function workFromSnapshot(row: Snapshot): Work {
+  return {
+    id: row.workId ?? `metrics:${row.platform}:${row.platformWorkId}`,
+    platformWorkId: row.platformWorkId,
+    title: row.platformWorkId.startsWith('title:') ? row.platformWorkId.slice(6) : row.platformWorkId,
+    platform: PLATFORM_NAME_BY_ID[row.platform as PlatformId] ?? row.platform,
+    publishedAt: row.day,
+    durationSec: 0,
+    style: '',
+    hook: '',
+    topic: '',
+    views: amount(row.views),
+    likes: amount(row.likes),
+    comments: amount(row.comments),
+    shares: amount(row.shares),
+    saves: amount(row.saves),
+    follows: extraNumber(row.extra, 'follows'),
+    ...(row.collectedAt ? {metricsCapturedAt: row.collectedAt} : {}),
+    metricsSource: 'api',
+    ...(row.extra ? {extra: numericExtra(row.extra)} : {}),
+  }
+}
+
+/** 每条作品只取最近一天的快照：服务端按 day 倒序返回，先出现的那条就是最新。 */
+function worksFromDays(days: {day: string; works: Snapshot[]}[]): Work[] {
+  const seen = new Set<string>()
+  const rows: Work[] = []
+  for (const day of days) {
+    for (const row of day.works) {
+      const key = `${row.platform}\u0000${row.platformWorkId}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      rows.push(workFromSnapshot(row))
+    }
+  }
+  return rows
+}
 
 function BarChart({ works }: { works: Work[] }) {
   const rows = [...works].sort((a, b) => b.views - a.views).slice(0, 8)
@@ -45,7 +113,10 @@ function TrendChart({ works }: { works: Work[] }) {
 export default function AnalyticsPage() {
   const navigate = useNavigate()
   const operations = useOperations()
-  const works = operations.state.works
+  const localWorks = operations.state.works
+  const [remoteWorks, setRemoteWorks] = useState<Work[] | null>(null)
+  const [remoteNote, setRemoteNote] = useState('')
+  const [rejected, setRejected] = useState<Rejection[]>([])
   const [selected, setSelected] = useState('')
   const [editingId, setEditingId] = useState('')
   const [draft, setDraft] = useState<Omit<Work, 'id'> | null>(null)
@@ -57,6 +128,45 @@ export default function AnalyticsPage() {
   const [memoryText, setMemoryText] = useState('')
   const [memoryWork, setMemoryWork] = useState<{id: string; title: string} | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+
+  /** 运营库接口优先；接口没起来或还没有数据时，界面回落到 localStorage。 */
+  const loadRemoteWorks = useCallback(async () => {
+    try {
+      const response = await fetch('/api/metrics/works', {cache: 'no-store'})
+      const data = await response.json() as {ok?: boolean; result?: {days?: {day: string; works: Snapshot[]}[]}; error?: string}
+      if (!response.ok || !data.ok) throw Error(data.error || '运营数据接口不可用')
+      const rows = worksFromDays(data.result?.days ?? [])
+      setRemoteWorks(rows.length ? rows : null)
+      setRemoteNote(rows.length ? '' : '服务端还没有入库数据')
+    } catch (failure) {
+      setRemoteWorks(null)
+      setRemoteNote(failure instanceof Error ? failure.message : String(failure))
+    }
+  }, [])
+
+  useEffect(() => { void loadRemoteWorks() }, [loadRemoteWorks])
+
+  /**
+   * 展示用的作品列表：有服务端快照就以它为准，每条取最近一天；
+   * 本机录入（含针对某条快照的手工修正）按平台作品 ID 顶掉同名快照行，避免同一条作品出现两次。
+   */
+  const works = useMemo(() => {
+    if (!remoteWorks?.length) return localWorks
+    const patches = new Map(localWorks.flatMap(work => (work.platformWorkId ? [[work.platformWorkId, work] as const] : [])))
+    const covered = new Set(remoteWorks.flatMap(work => (work.platformWorkId ? [work.platformWorkId] : [])))
+    return [
+      ...remoteWorks.map(work => (work.platformWorkId ? patches.get(work.platformWorkId) ?? work : work)),
+      ...localWorks.filter(work => !work.platformWorkId || !covered.has(work.platformWorkId)),
+    ]
+  }, [localWorks, remoteWorks])
+
+  const localIds = useMemo(() => new Set(localWorks.map(work => work.id)), [localWorks])
+  const sourceHint = !remoteWorks?.length
+    ? `数据来源：本机浏览器存储${remoteNote ? `（${remoteNote}）` : ''}`
+    : localWorks.length
+      ? `数据来源：服务端运营库 · 另有 ${localWorks.length} 条本机录入`
+      : '数据来源：服务端运营库（每条取最近一天的快照）'
+
   // 文案发布 hands over the title, platform and hook; only the numbers are left to fill in.
   const handed = useRef(false)
   useEffect(() => {
@@ -103,20 +213,23 @@ export default function AnalyticsPage() {
     const row = {...captureMetrics({...draft, title: draft.title.trim()}, 'manual'), id}
     const result = operations.commit(current => ({
       ...current,
-      works: editingId ? current.works.map(work => work.id === editingId ? row : work) : [...current.works, row],
+      works: current.works.some(work => work.id === id)
+        ? current.works.map(work => work.id === id ? row : work)
+        : [...current.works, row],
     }))
-    if (!result.ok && !result.committed) return
+    // 状态已经换了但没落盘时必须说失败，不能让界面显示成功而刷新即丢
+    if (!result.ok) return flash(`保存失败：${result.error.message}，刷新后这条记录会丢`)
     setSelected(id)
     setDraft(null)
     setEditingId('')
     setOrigin(null)
-    if (result.ok) flash(editingId ? '作品数据已更新' : '已录入一条作品')
+    flash(editingId ? '作品数据已更新' : '已录入一条作品')
   }
 
   const remove = (id: string) => {
     if (works.find(work => work.id === id)?.draftId) return flash('这条作品关联已发布草稿，为避免破坏发布记录，暂不支持删除')
     const result = operations.commit(current => ({...current, works: current.works.filter(work => work.id !== id)}))
-    if (!result.ok && !result.committed) return
+    if (!result.ok) return flash(`删除失败：${result.error.message}，刷新后这条记录会回来`)
     if (selected === id) setSelected('')
   }
 
@@ -152,19 +265,49 @@ export default function AnalyticsPage() {
       text: memoryText,
       ...(memoryWork ? {workId: memoryWork.id, workTitle: memoryWork.title} : {}),
     }))
-    if (result.ok || result.committed) {
-      flash('已沉淀到账号画像记忆')
-      setMemoryOpen(false)
+    if (!result.ok) return flash(`沉淀失败：${result.error.message}`)
+    flash('已沉淀到账号画像记忆')
+    setMemoryOpen(false)
+  }
+
+  /** CSV 走服务端导入：按 (day, platform, platformWorkId) 幂等，重复导入只更新，逐行返回拒收原因。 */
+  const importToServer = async (csv: string): Promise<ImportedRows | null> => {
+    try {
+      const response = await fetch('/api/metrics/import', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({csv, source: 'csv'}),
+      })
+      const data = await response.json() as {ok?: boolean; result?: {inserted?: number; updated?: number; rejected?: Rejection[]}; error?: string}
+      if (!response.ok || !data.ok || !data.result) return null
+      const imported = {
+        inserted: data.result.inserted ?? 0,
+        updated: data.result.updated ?? 0,
+        rejected: data.result.rejected ?? [],
+      }
+      setRejected(imported.rejected)
+      return imported
+    } catch {
+      return null
     }
   }
 
   const importCsv = async (file: File | undefined) => {
     if (!file) return
-    const {works: rows, skipped} = parseCsv(await file.text())
-    if (!rows.length) return flash('CSV 里没有识别到作品，检查表头是否有「标题」')
-    const imported = rows.map(row => ({...row, id: crypto.randomUUID()}))
-    const result = operations.commit(current => ({...current, works: [...current.works, ...imported]}))
-    if (result.ok || result.committed) flash(`导入 ${rows.length} 条${skipped ? `，跳过 ${skipped} 行` : ''}`)
+    const text = await file.text()
+    setRejected([])
+    const imported = await importToServer(text)
+    if (imported && (imported.inserted > 0 || imported.updated > 0)) {
+      await loadRemoteWorks()
+      return flash(`服务端入库：新增 ${imported.inserted} 条，更新 ${imported.updated} 条${imported.rejected.length ? `，拒收 ${imported.rejected.length} 行` : ''}`)
+    }
+    // 服务端没写进任何一行（接口没起来，或表头与服务端不一致）：回落本地解析，保证照样能录数据
+    const {works: rows, skipped} = parseCsv(text)
+    if (!rows.length) return flash(imported ? `服务端一条都没写入：${imported.rejected[0]?.error ?? '检查表头是否带日期与标题'}` : 'CSV 里没有识别到作品，检查表头是否有「标题」')
+    const local = rows.map(row => ({...row, id: crypto.randomUUID()}))
+    const result = operations.commit(current => ({...current, works: [...current.works, ...local]}))
+    if (!result.ok) return flash(`导入失败：${result.error.message}`)
+    flash(`导入 ${rows.length} 条${skipped ? `，跳过 ${skipped} 行` : ''}（本机存储，服务端未入库）`)
   }
 
   const editWork = (work: Work) => {
@@ -200,7 +343,7 @@ export default function AnalyticsPage() {
         <div>
           <p className="an-kicker">运营 · 本地计算</p>
           <h1>运营分析</h1>
-          <p className="an-lede">手动录入或导入 CSV，记录每条作品的播放与互动；对比作品、看趋势、按内容维度归因。数据只存本机浏览器。</p>
+          <p className="an-lede">手动录入或导入 CSV，记录每条作品的播放与互动；对比作品、看趋势、按内容维度归因。数据优先落到本机服务端的运营库，服务不可用时回落到浏览器存储。</p>
         </div>
         <div className="an-head__actions">
           <button type="button" className="an-btn" onClick={() => fileRef.current?.click()}>导入 CSV</button>
@@ -213,6 +356,20 @@ export default function AnalyticsPage() {
       {message && <p className="an-toast" role="status">{message}</p>}
       {(operations.loadError || operations.saveError || operations.operationError) && (
         <p className="an-toast" role="alert">{(operations.loadError ?? operations.saveError ?? operations.operationError)?.message}</p>
+      )}
+
+      {rejected.length > 0 && (
+        <section className="an-panel an-stale">
+          <div className="an-panel__head"><h2>导入被拒收 · {rejected.length} 行</h2><span className="an-hint">按行报错，改好 CSV 可以整批重导；已入库的只会更新，不会重复</span></div>
+          <ul className="an-stale__list">
+            {rejected.map((item, index) => (
+              <li key={`${index}-${String(item.line)}`}>
+                <span className="an-stale__title">第 {String(item.line)} 行</span>
+                <span className="an-stale__meta">{item.error}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <section className="an-kpis">
@@ -302,7 +459,7 @@ export default function AnalyticsPage() {
 
       <div className="an-grid">
         <section className="an-panel">
-          <div className="an-panel__head"><h2>作品</h2>{works.length > 0 && <button type="button" className="an-link" onClick={exportCsv}>导出 CSV</button>}</div>
+          <div className="an-panel__head"><h2>作品</h2><span className="an-hint">{sourceHint}</span>{works.length > 0 && <button type="button" className="an-link" onClick={exportCsv}>导出 CSV</button>}</div>
           {!works.length && <p className="an-empty">还没有作品。点「录入作品」，或导入一份带「标题,播放,点赞…」表头的 CSV。</p>}
           {works.length > 0 && (
             <ul className="an-list">
@@ -314,7 +471,9 @@ export default function AnalyticsPage() {
                   </button>
                   <span className="an-list__num">{compact(work.views)}<small>播放</small></span>
                   <span className="an-list__num">{pct(metricsOf(work).engagement)}<small>互动</small></span>
-                  <button type="button" className="an-del" onClick={() => remove(work.id)} aria-label={`删除 ${work.title}`}>删除</button>
+                  {localIds.has(work.id)
+                    ? <button type="button" className="an-del" onClick={() => remove(work.id)} aria-label={`删除 ${work.title}`}>删除</button>
+                    : <span className="an-hint">服务端</span>}
                 </li>
               ))}
             </ul>

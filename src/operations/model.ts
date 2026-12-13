@@ -5,6 +5,9 @@ import {PUBLISH_PLATFORMS, type PublishPlatform} from '../workspace/handoff.ts'
 export const DRAFT_STATUSES = ['draft', 'in_review', 'approved', 'scheduled', 'published'] as const
 export type DraftStatus = (typeof DRAFT_STATUSES)[number]
 
+/** 运营状态结构版本：2 起作品带上平台作品 ID 与平台额外指标；旧数据读盘时在内存里升级。 */
+export const OPERATIONS_STATE_VERSION = 2
+
 /** 一条复盘记忆：写下的结论、写入时间，以及（可选）来源作品。 */
 export type ProfileMemoryEntry = {
   text: string
@@ -68,7 +71,7 @@ export type ContentDraft = {
 }
 
 export type OperationsState = {
-  version: 1
+  version: typeof OPERATIONS_STATE_VERSION
   profiles: AccountProfile[]
   drafts: ContentDraft[]
   works: Work[]
@@ -131,7 +134,7 @@ function sameValue(left: string | string[] | undefined, right: string | string[]
 }
 
 export function createOperationsState(): OperationsState {
-  return {version: 1, profiles: [], drafts: [], works: []}
+  return {version: OPERATIONS_STATE_VERSION, profiles: [], drafts: [], works: []}
 }
 
 export function createAccountProfile(input: AccountProfileInput, options: EntityOptions = {}): AccountProfile {

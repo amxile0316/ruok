@@ -169,7 +169,7 @@ type Field = 'day' | 'platform' | 'platformWorkId' | 'workId' | 'title' | 'views
 
 /** 表头别名：大小写、空格、下划线不敏感，中文常见叫法都认。 */
 const HEADER_ALIASES: Record<Field, string[]> = {
-  day: ['日期', '统计日期', '数据日期', 'day', 'date'],
+  day: ['日期', '统计日期', '数据日期', '发布日期', '发布日', 'day', 'date', 'published'],
   platform: ['平台', '渠道', 'platform', 'channel'],
   platformWorkId: ['平台作品id', '作品id', '笔记id', '视频id', '作品编号', 'platformworkid', 'noteid', 'videoid', 'itemid'],
   workId: ['本地作品id', '本地id', 'workid', 'internalid'],

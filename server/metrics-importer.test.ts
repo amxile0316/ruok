@@ -170,3 +170,20 @@ test('缺失指标写 NULL 而非 0，序列不返回 NaN', () => {
     assert.ok(series.points.every(point => Object.values(point).every(value => !(typeof value === 'number' && Number.isNaN(value)))));
   } finally { f.done(); }
 });
+
+test('本应用导出的 CSV 能原样导回：发布日期与中文表头都认得', () => {
+  const f = fixture();
+  try {
+    const csv = [
+      '标题,平台,发布日期,时长,风格,钩子,题材,播放,点赞,评论,转发,收藏,涨粉',
+      '测试作品,B 站,2026-12-01,42,口播,提问,效率,"1.2万",340,12,8,120,36',
+      '另一条,小红书,2026-12-02,30,剧情,反转,生活,8600,210,6,3,90,12',
+    ].join('\n');
+    const result = importCsv(csv);
+    assert.deepEqual(result.rejected, []);
+    assert.equal(result.inserted, 2);
+    const rows = metricsDatabase().prepare('SELECT day, platform, views, extra_json FROM metric_snapshots ORDER BY day').all() as Record<string, string | number>[];
+    assert.deepEqual(rows.map(row => [row.day, row.platform, row.views]), [['2026-12-01', 'bilibili', 12000], ['2026-12-02', 'xiaohongshu', 8600]]);
+    assert.equal(JSON.parse(String(rows[0].extra_json)).follows, 36);
+  } finally { f.done(); }
+});

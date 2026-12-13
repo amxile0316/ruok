@@ -20,6 +20,10 @@ export type Work = {
   publicationSource?: 'legacy' | 'manual-confirmed'
   metricsCapturedAt?: string
   metricsSource?: MetricsSource
+  /** 平台侧作品 ID：服务端按 (day, platform, platformWorkId) 幂等去重。 */
+  platformWorkId?: string
+  /** 平台额外数值指标（服务端 extra_json），只收有限数字。 */
+  extra?: Record<string, number>
 }
 
 export type MetricsSource = 'manual' | 'csv' | 'api'
@@ -33,6 +37,36 @@ export type WorkMetrics = {
 }
 
 export const PLATFORMS = ['小红书', '抖音', '视频号', 'B 站', 'YouTube', 'X'] as const
+
+/** 平台 id 与服务端 metric_snapshots.platform 一一对应。 */
+export const PLATFORM_IDS = ['xiaohongshu', 'douyin', 'shipinhao', 'bilibili', 'youtube', 'x'] as const
+export type PlatformId = (typeof PLATFORM_IDS)[number]
+
+/**
+ * 平台中文名 → id 的显式映射。
+ * 别名也写死在这张表里（如外部数据常见的 `B站`），不做去空格、大小写或字符串包含匹配——
+ * 历史上 `'B站'` 与 `'B 站'` 就是靠猜猜错的。
+ */
+export const PLATFORM_ID_BY_NAME: Readonly<Record<string, PlatformId>> = {
+  '小红书': 'xiaohongshu',
+  '抖音': 'douyin',
+  '视频号': 'shipinhao',
+  'B 站': 'bilibili',
+  'B站': 'bilibili',
+  'YouTube': 'youtube',
+  'X': 'x',
+}
+
+/** 平台 id → 本项目统一展示的中文名，与 PLATFORMS 的顺序一致。 */
+export const PLATFORM_NAME_BY_ID: Readonly<Record<PlatformId, string>> = {
+  xiaohongshu: '小红书',
+  douyin: '抖音',
+  shipinhao: '视频号',
+  bilibili: 'B 站',
+  youtube: 'YouTube',
+  x: 'X',
+}
+
 export const DURATION_BUCKETS = [
   { id: 'short', label: '≤30s', test: (work: Work) => work.durationSec <= 30 },
   { id: 'mid', label: '31–60s', test: (work: Work) => work.durationSec > 30 && work.durationSec <= 60 },
@@ -153,7 +187,7 @@ export function suggestions(works: Work[]): string[] {
   return out.slice(0, 5)
 }
 
-type CsvWork = Omit<Work, 'id' | 'draftId' | 'accountId' | 'externalUrl' | 'publicationSource' | 'metricsCapturedAt' | 'metricsSource'>
+type CsvWork = Omit<Work, 'id' | 'draftId' | 'accountId' | 'externalUrl' | 'publicationSource' | 'metricsCapturedAt' | 'metricsSource' | 'platformWorkId' | 'extra'>
 
 const HEADER_ALIASES: Record<keyof CsvWork, string[]> = {
   title: ['标题', '作品', 'title', 'name'],

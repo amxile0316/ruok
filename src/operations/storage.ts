@@ -1,7 +1,7 @@
 import {z} from 'zod'
 import type {Work} from '../analytics/model.ts'
 import {PUBLISH_PLATFORMS, type PublishPlatform} from '../workspace/handoff.ts'
-import {createOperationsState, DRAFT_STATUSES, type AccountProfile, type ContentDraft, type OperationsState} from './model.ts'
+import {createOperationsState, DRAFT_STATUSES, OPERATIONS_STATE_VERSION, type AccountProfile, type ContentDraft, type OperationsState} from './model.ts'
 
 export const OPERATIONS_STORAGE_KEY = 'ruok.operations.v1'
 export const LEGACY_WORKS_STORAGE_KEY = 'ruok.analytics.works.v1'
@@ -100,10 +100,14 @@ const WorkSchema = z.object({
   publicationSource: z.enum(['legacy', 'manual-confirmed']).optional(),
   metricsCapturedAt: z.string().optional(),
   metricsSource: z.enum(['manual', 'csv', 'api']).optional(),
+  /** 平台侧作品 ID：服务端按 (day, platform, platformWorkId) 幂等去重。 */
+  platformWorkId: z.string().min(1).optional(),
+  /** 平台额外数值指标（服务端 extra_json），只收有限数字，NaN 一律拒绝。 */
+  extra: z.record(z.string(), z.number()).optional(),
 }).strict() satisfies z.ZodType<Work>
 
 export const OperationsStateSchema = z.object({
-  version: z.literal(1),
+  version: z.literal(OPERATIONS_STATE_VERSION),
   profiles: z.array(AccountProfileSchema),
   drafts: z.array(ContentDraftSchema),
   works: z.array(WorkSchema),
@@ -138,16 +142,27 @@ function upgradeLegacyMemory(value: unknown) {
   return changed ? {...state, profiles} : value
 }
 
+/**
+ * v1 → v2：只在内存里把整包版本号升到 2，原有字段一律保留。
+ * 新增的 platformWorkId / extra 是可选字段，缺省即 undefined，不往数据里塞空值；
+ * 因此同一份旧数据重复解析结果一致（幂等），也绝不改写存储里的原始字节。
+ */
+function upgradeOperationsV1(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const state = value as Record<string, unknown>
+  return state.version === 1 ? {...state, version: OPERATIONS_STATE_VERSION} : value
+}
+
 /** 纯解析入口，不访问浏览器或修改存储。 */
 export function parseOperationsState(raw: string): ParseOperationsResult {
   const parsed = readJson(raw, '运营存储')
   if (!parsed.ok) return parsed
-  const value = upgradeLegacyMemory(parsed.value)
+  const value = upgradeOperationsV1(upgradeLegacyMemory(parsed.value))
   if (!value || typeof value !== 'object' || Array.isArray(value)) return failure('invalid-state', '运营存储必须是对象')
   const version = (value as {version?: unknown}).version
-  if (version !== 1) {
+  if (version !== OPERATIONS_STATE_VERSION) {
     return version === undefined
-      ? failure('invalid-state', '运营存储缺少 version: 1')
+      ? failure('invalid-state', `运营存储缺少 version: ${OPERATIONS_STATE_VERSION}`)
       : failure('unsupported-version', `不支持的运营存储版本：${String(version)}`)
   }
   const result = OperationsStateSchema.safeParse(value)
