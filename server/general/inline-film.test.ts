@@ -21,6 +21,8 @@ const film=(over:Record<string,unknown>={})=>({
 });
 const usage={prompt_tokens:11,completion_tokens:7};
 const say=(content:string)=>({choices:[{message:{role:'assistant',content},finish_reason:'stop'}],usage});
+/** 造一帧灰度图：背景近黑、块里近白，和出片页面同一套明暗。 */
+const frame=(width:number,height:number,blocks:{top:number;bottom:number;left:number;right:number}[])=>{const pixels=Buffer.alloc(width*height,20);for(const block of blocks)for(let y=block.top;y<=block.bottom;y+=1)for(let x=block.left;x<=block.right;x+=1)pixels[y*width+x]=240;return {width,height,pixels};};
 /** 按顺序回放回答（最后一条会重复），并记下每次请求体。 */
 function model(turns:unknown[]){
  const requests:Record<string,unknown>[]=[];
@@ -53,6 +55,8 @@ async function fixture(run:(value:Fixture)=>Promise<void>){
  const keys=new Map<string,string>();
  const deps:InlineFilmDependencies={store:{async read(id){return keys.get(id)??''},async write(id,key){keys.set(id,key)},async remove(id){keys.delete(id)}},detect:async()=>undefined,
   fetcher:async input=>String(input).endsWith('/models')?Response.json({data:[{id:'fixture-model',is_default:true}]}):Response.json(say('好')),
+  // 抽帧走注入：用例不碰真 ffmpeg，画面给一块干净的大字
+  frames:async()=>frame(360,360,[{top:100,bottom:160,left:60,right:300}]),
   render:async({work:folder})=>{const file=path.join(folder,'out.mp4');fs.writeFileSync(file,'stub');return file}};
  try{
   await saveAgentConnection('kimi',{mode:'api',apiKey:KEY,model:'fixture-model'},deps);
@@ -98,6 +102,11 @@ test('内置出片：一次合法输出就渲染并交付，版本目录与 laye
   assert.match(project.versions[0].videoUrl,/\/versions\/v1\.mp4\?v=\d+$/);
   assert.equal(result.revisionBefore,0);
   assert.equal(result.revisionAfter,1);
+  // 视觉自检：干净画面不出问题，结论跟着版本一起落盘
+  assert.ok(result.check.frames>=3,'抽 3–5 帧');
+  assert.deepEqual(result.check.issues,[]);
+  assert.equal(result.check.skipped,undefined);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(value.dir,'versions','v1','visual-check.json'),'utf8')),result.check);
   assert.equal(requests.length,1);
   const sent=requests[0].messages as {role:string;content:string}[];
   assert.equal(sent[0].role,'system');
@@ -163,4 +172,34 @@ test('内置出片：三种版式的页面确定、都设置 window.shot，且�
  assert.doesNotMatch(pageHtml(pages[0]),/renderTextLayer/);
  assert.match(checkPage({kind:'bullets',title:'标题',bullets:['一条']}).join(),/2–4 条/);
  assert.match(checkPage({kind:'headline',title:''}).join(),/title 是空的/);
+});
+
+test('内置出片：视觉自检判出字幕压到大字，只给结论，照常交付这一版',async()=>{
+ await fixture(async value=>{
+  value.deps.fetcher=model([say(JSON.stringify(film()))]).fetcher;
+  // 字幕底边落在基线 325 上，但这一块从 180 长到 325：字幕和大字连成一片
+  value.deps.frames=async()=>frame(360,360,[{top:180,bottom:325,left:60,right:300}]);
+  const result=await runInlineFilm({projectId:value.projectId,prompt:'做一条 10 秒的片子'},value.deps);
+  assert.ok(result.check.issues.length>=1);
+  assert.equal(result.check.issues[0].kind,'overlap');
+  assert.match(result.check.issues[0].detail,/连成一片/);
+  // 不回滚、不重出：成片与版本都在
+  assert.equal(fs.existsSync(path.join(value.dir,'versions','v1.mp4')),true);
+  assert.equal(readProject(value.projectFile).versions.length,1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(value.dir,'versions','v1','visual-check.json'),'utf8')),result.check);
+ });
+});
+
+test('内置出片：抽帧失败也只给中文原因，不影响出片',async()=>{
+ await fixture(async value=>{
+  value.deps.fetcher=model([say(JSON.stringify(film()))]).fetcher;
+  value.deps.frames=async()=>{throw Error('没有可用的 ffmpeg')};
+  const result=await runInlineFilm({projectId:value.projectId,prompt:'做一条 10 秒的片子'},value.deps);
+  assert.equal(result.check.frames,0);
+  assert.deepEqual(result.check.issues,[]);
+  assert.match(result.check.skipped!,/抽帧失败/);
+  assert.match(result.check.skipped!,/没有可用的 ffmpeg/);
+  assert.equal(fs.existsSync(path.join(value.dir,'versions','v1.mp4')),true);
+  assert.equal(readProject(value.projectFile).versions.length,1);
+ });
 });

@@ -9,6 +9,7 @@ import {getConnectionConfig,runConnectionToolTurn,type ConnectionDependencies} f
 import {CONNECTION_IDS,connectionDefinition,type ConnectionId} from '../../shared/agent-connections.ts';
 import type {GeneralProject,GeneralSegment} from '../../src/general/general-contract.ts';
 import {KIT_DIR,ffmpegPath,fontDirs} from './kit-env.ts';
+import {visualCheck,type FrameSampler,type VisualCheck} from './film-visual.ts';
 import {snapshotLayers,type Film2} from './layers.ts';
 import {fileUrl,findGeneral,updateGeneral} from './store.ts';
 import {checkPage,pageHtml,pagePath,type PageSpec} from './film-templates.ts';
@@ -22,8 +23,8 @@ const ID=/^[A-Za-z0-9-]{1,48}$/;
 const MAX_PAGES=4;
 const WORKER=fileURLToPath(new URL('./inline-film-render.ts',import.meta.url));
 export type InlineFilmUsage={prompt_tokens:number;completion_tokens:number};
-export type InlineFilmResult={videoPath:string;duration:number;segments:GeneralSegment[];usage:InlineFilmUsage;retries:number;version:number;revisionBefore:number;revisionAfter:number};
-export type InlineFilmDependencies=ConnectionDependencies&{agent?:ConnectionId;render?:(input:{work:string;media:string})=>Promise<string>};
+export type InlineFilmResult={videoPath:string;duration:number;segments:GeneralSegment[];usage:InlineFilmUsage;retries:number;version:number;revisionBefore:number;revisionAfter:number;check:VisualCheck};
+export type InlineFilmDependencies=ConnectionDependencies&{agent?:ConnectionId;render?:(input:{work:string;media:string})=>Promise<string>;frames?:FrameSampler;ffmpeg?:string};
 type Aspect={width:number;height:number};
 
 /** 文字样式和整片效果（kit/web/text-presets.json，通用的一套）。 */
@@ -136,6 +137,18 @@ async function deliver(dir:string,project:GeneralProject,film:Film2,source:strin
  return video;
 }
 
+/**
+ * 视觉自检：成片之后抽帧看画面有没有硬伤（空白、贴边出画、字幕压到大字）。
+ * 只提示不阻断：抽不出帧、判出问题都不回滚这一版，自检结论写进结果和 versions/vN/visual-check.json。
+ */
+async function selfCheck(dir:string,version:number,source:string,film:Film2,deps:InlineFilmDependencies):Promise<VisualCheck>{
+ let check:VisualCheck;
+ try{check=await visualCheck(source,film,{sample:deps.frames,ffmpeg:deps.ffmpeg});}
+ catch(error){return {frames:0,times:[],issues:[],skipped:`视觉自检没跑起来：${error instanceof Error?error.message:String(error)}`};}
+ try{atomicJsonSync(path.join(dir,'versions',`v${version}`,'visual-check.json'),check,{indent:1});}catch{/* 存不下自检结论不影响成片 */}
+ return check;
+}
+
 export async function runInlineFilm(input:{projectId:string;prompt:string;style?:string;maxRetries?:number},deps:InlineFilmDependencies={}):Promise<InlineFilmResult>{
  const prompt=String(input.prompt??'').trim();
  if(!prompt)throw Object.assign(Error('请先说一句要做什么片'),{status:400});
@@ -178,6 +191,7 @@ export async function runInlineFilm(input:{projectId:string;prompt:string;style?
  const source=deps.render?await deps.render({work,media}):await renderFilm(work,media);
  const version=project.versions.reduce((max,item)=>Math.max(max,item.n),0)+1;
  const videoPath=await deliver(dir,project,film,source,version);
+ const check=await selfCheck(dir,version,source,film,deps);
  return {videoPath,duration:film.duration,segments:film.segments.map(({id,name,start,end})=>({id,name,start,end})),usage,retries,version,
-  revisionBefore:project.current??0,revisionAfter:version};
+  revisionBefore:project.current??0,revisionAfter:version,check};
 }
