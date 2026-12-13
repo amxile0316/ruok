@@ -149,6 +149,16 @@ export async function handleGeneralApi(req: IncomingMessage, res: ServerResponse
       const { runInlineAgent } = await import('./inline-agent.ts');
       return ok(res, await runInlineAgent({ projectId: id, prompt, maxChars }));
     }
+    // 内置出片：模型写 film.json，页面由模板生成，渲染成新版本
+    if (action === 'inline-film' && method === 'POST' && parts.length === 3) {
+      const body = await bodyJson(req);
+      const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+      if (!prompt || prompt.length > 2000) return sendJson(res, 400, { ok: false, error: '指令需为 1–2000 个字符' });
+      const style = body.style === undefined || body.style === null ? undefined : String(body.style).trim();
+      if (style !== undefined && style.length > 200) return sendJson(res, 400, { ok: false, error: '风格说明最多 200 个字符' });
+      const { runInlineFilm } = await import('./inline-film.ts');
+      return ok(res, await runInlineFilm({ projectId: id, prompt, style: style || undefined }));
+    }
     if (method !== 'POST' || parts.length !== 3) return sendJson(res, 404, { ok: false, error: '接口不存在' });
     if (action === 'generate') { assertReady(findGeneral(id).project); return ok(res, startFirst(id, { request: true, tools:await requireCreationTools(findGeneral(id).project.agent) })); }
     if (action === 'stop') return ok(res, stopRun(id));
