@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, sendJson } from './http.ts';
 import { metricsDatabase } from './metrics/db.ts';
 import { ensureMetricsSchema } from './metrics/migrate.ts';
-import { importCsv, normalizePlatform, upsertRows, type ImportRejection, type MetricRow } from './metrics/importer.ts';
+import { importCsv, normalizePlatform, parseCount, parseDay, upsertRows, type ImportRejection, type MetricRow } from './metrics/importer.ts';
 import { SNAPSHOT_COLUMNS } from './metrics/schema.ts';
 import { METRIC_SOURCES, type MetricsSource } from '../src/analytics/model.ts';
 
@@ -98,6 +98,34 @@ export function followersSeries(filters: { from?: string; to?: string } = {}) {
   };
 }
 
+export type FollowersInput = { day?: unknown; platform?: unknown; total?: unknown; gain?: unknown; loss?: unknown; source?: unknown };
+
+const shown = (value: unknown) => (typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '');
+
+/**
+ * 账号粉丝按 (day, platform) 幂等写入：同一天同一平台再写一次只覆盖，不会多出一行。
+ * 平台归一直接复用 importer 的 normalizePlatform，保证与 metric_snapshots.platform 同一套 id。
+ */
+export function upsertFollowers(input: FollowersInput) {
+  const day = parseDay(input.day);
+  if (!day) throw Error(`日期「${shown(input.day)}」无法解析，请用 YYYY-MM-DD`);
+  const platform = normalizePlatform(input.platform);
+  const total = parseCount(input.total);
+  if (total === null) throw Error(`粉丝总数「${shown(input.total)}」不是数字，请填一个整数`);
+  if (total < 0) throw Error('粉丝总数不能是负数');
+  const gain = parseCount(input.gain);
+  const loss = parseCount(input.loss);
+  const source: MetricsSource = METRIC_SOURCES.includes(input.source as MetricsSource) ? input.source as MetricsSource : 'manual';
+  const collectedAt = new Date().toISOString();
+  db()
+    .prepare(`INSERT INTO account_followers (day, platform, total, gain, loss, source, collected_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (day, platform) DO UPDATE SET
+        total=excluded.total, gain=excluded.gain, loss=excluded.loss, source=excluded.source, collected_at=excluded.collected_at`)
+    .run(day, platform, total, gain, loss, source, collectedAt);
+  return { day, platform, total, gain, loss, source, collectedAt };
+}
+
 const csvCell = (value: unknown) => {
   const text = value === null || value === undefined ? '' : String(value);
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -129,6 +157,10 @@ export async function handleMetricsApi(req: IncomingMessage, res: ServerResponse
     if (parts[0] === 'followers' && parts.length === 1 && req.method === 'GET') {
       return sendJson(res, 200, { ok: true, result: followersSeries({ from: day('from'), to: day('to') }) });
     }
+    if (parts[0] === 'followers' && parts.length === 1 && req.method === 'POST') {
+      const body = await bodyJson(req);
+      return sendJson(res, 200, { ok: true, result: upsertFollowers(body) });
+    }
     if (parts[0] === 'export.csv' && parts.length === 1 && req.method === 'GET') {
       const csv = exportSnapshotsCsv();
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -139,6 +171,7 @@ export async function handleMetricsApi(req: IncomingMessage, res: ServerResponse
       const body = await bodyJson(req) as { csv?: unknown; rows?: unknown; source?: unknown };
       const source: MetricsSource = METRIC_SOURCES.includes(body.source as MetricsSource) ? body.source as MetricsSource : 'csv';
       const rejected: ImportRejection[] = [];
+      const warnings: string[] = [];
       let inserted = 0;
       let updated = 0;
       if (typeof body.csv === 'string' && body.csv.trim()) {
@@ -146,6 +179,7 @@ export async function handleMetricsApi(req: IncomingMessage, res: ServerResponse
         inserted += result.inserted;
         updated += result.updated;
         rejected.push(...result.rejected);
+        warnings.push(...result.warnings);
       }
       if (Array.isArray(body.rows)) {
         body.rows.forEach((row, index) => {
@@ -154,7 +188,7 @@ export async function handleMetricsApi(req: IncomingMessage, res: ServerResponse
         });
       }
       if (typeof body.csv !== 'string' && !Array.isArray(body.rows)) return sendJson(res, 400, { ok: false, error: '请给出 csv 文本或 rows 数组' });
-      return sendJson(res, 200, { ok: true, result: { inserted, updated, rejected } });
+      return sendJson(res, 200, { ok: true, result: { inserted, updated, rejected, warnings } });
     }
     return sendJson(res, 404, { ok: false, error: '运营数据没有这个接口' });
   } catch (error) {

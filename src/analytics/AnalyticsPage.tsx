@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {Link, useNavigate} from 'react-router'
-import {attribute,captureMetrics,emptyWork,METRICS_STALE_DAYS,metricsOf,parseCsv,pendingMetrics,PLATFORM_NAME_BY_ID,PLATFORMS,staleWorks,summarize,suggestions,trend,type PlatformId,type Work} from './model.ts'
+import {attribute,captureMetrics,emptyWork,METRICS_STALE_DAYS,metricsOf,parseCsv,pendingMetrics,PLATFORMS,staleWorks,summarize,suggestions,trend,type Work} from './model.ts'
+import {fetchFollowers,fetchWorks,saveFollowers,type FollowerPoint} from './metrics-client.ts'
 import {takeAnalyticsHandoff,topicsHandoffFromWork,writeTopicsHandoff,type AnalyticsHandoff} from '@/workspace/handoff'
 import {useOperations} from '@/operations/useOperations.ts'
 import {appendProfileMemory} from '@/operations/model.ts'
@@ -10,73 +11,8 @@ const pct = (value: number) => `${(value * 100).toFixed(1)}%`
 const compact = (value: number) => (value >= 10000 ? `${(value / 10000).toFixed(1)} 万` : String(value))
 const sourceLabel = (source: Work['metricsSource']) => source === 'csv' ? 'CSV 导入' : source === 'api' ? '平台回采' : '手动录入'
 
-/** 服务端 GET /api/metrics/works 的一条快照，字段名与 server/metrics-api.ts 的 Snapshot 一致。 */
-type Snapshot = {
-  day: string
-  platform: string
-  platformWorkId: string
-  workId: string | null
-  views: number | null
-  likes: number | null
-  comments: number | null
-  saves: number | null
-  shares: number | null
-  extra: Record<string, unknown> | null
-  source: string
-  collectedAt: string
-}
 type Rejection = {line: string | number; error: string}
-type ImportedRows = {inserted: number; updated: number; rejected: Rejection[]}
-
-const amount = (value: number | null) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
-const numericExtra = (extra: Record<string, unknown>) =>
-  Object.fromEntries(Object.entries(extra).filter(([, value]) => typeof value === 'number' && Number.isFinite(value))) as Record<string, number>
-const extraNumber = (extra: Record<string, unknown> | null, key: string) => {
-  const value = extra?.[key]
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0
-}
-
-/**
- * 快照 → 界面作品行：缺失的指标按 0 收口（NaN 绝不进指标计算）。
- * 标题优先用平台作品 ID；CSV 没给 ID 时服务端会退成 `title:标题`，这里还原成标题。
- */
-function workFromSnapshot(row: Snapshot): Work {
-  return {
-    id: row.workId ?? `metrics:${row.platform}:${row.platformWorkId}`,
-    platformWorkId: row.platformWorkId,
-    title: row.platformWorkId.startsWith('title:') ? row.platformWorkId.slice(6) : row.platformWorkId,
-    platform: PLATFORM_NAME_BY_ID[row.platform as PlatformId] ?? row.platform,
-    publishedAt: row.day,
-    durationSec: 0,
-    style: '',
-    hook: '',
-    topic: '',
-    views: amount(row.views),
-    likes: amount(row.likes),
-    comments: amount(row.comments),
-    shares: amount(row.shares),
-    saves: amount(row.saves),
-    follows: extraNumber(row.extra, 'follows'),
-    ...(row.collectedAt ? {metricsCapturedAt: row.collectedAt} : {}),
-    metricsSource: 'api',
-    ...(row.extra ? {extra: numericExtra(row.extra)} : {}),
-  }
-}
-
-/** 每条作品只取最近一天的快照：服务端按 day 倒序返回，先出现的那条就是最新。 */
-function worksFromDays(days: {day: string; works: Snapshot[]}[]): Work[] {
-  const seen = new Set<string>()
-  const rows: Work[] = []
-  for (const day of days) {
-    for (const row of day.works) {
-      const key = `${row.platform}\u0000${row.platformWorkId}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      rows.push(workFromSnapshot(row))
-    }
-  }
-  return rows
-}
+type ImportedRows = {inserted: number; updated: number; rejected: Rejection[]; warnings: string[]}
 
 function BarChart({ works }: { works: Work[] }) {
   const rows = [...works].sort((a, b) => b.views - a.views).slice(0, 8)
@@ -117,6 +53,9 @@ export default function AnalyticsPage() {
   const [remoteWorks, setRemoteWorks] = useState<Work[] | null>(null)
   const [remoteNote, setRemoteNote] = useState('')
   const [rejected, setRejected] = useState<Rejection[]>([])
+  const [warnings, setWarnings] = useState<string[]>([])
+  const [followers, setFollowers] = useState<FollowerPoint[]>([])
+  const [followerDraft, setFollowerDraft] = useState<{day: string; platform: string; total: string}>({day: new Date().toISOString().slice(0, 10), platform: PLATFORMS[0], total: ''})
   const [selected, setSelected] = useState('')
   const [editingId, setEditingId] = useState('')
   const [draft, setDraft] = useState<Omit<Work, 'id'> | null>(null)
@@ -132,19 +71,25 @@ export default function AnalyticsPage() {
   /** 运营库接口优先；接口没起来或还没有数据时，界面回落到 localStorage。 */
   const loadRemoteWorks = useCallback(async () => {
     try {
-      const response = await fetch('/api/metrics/works', {cache: 'no-store'})
-      const data = await response.json() as {ok?: boolean; result?: {days?: {day: string; works: Snapshot[]}[]}; error?: string}
-      if (!response.ok || !data.ok) throw Error(data.error || '运营数据接口不可用')
-      const rows = worksFromDays(data.result?.days ?? [])
+      const {works: rows, note} = await fetchWorks()
       setRemoteWorks(rows.length ? rows : null)
-      setRemoteNote(rows.length ? '' : '服务端还没有入库数据')
+      setRemoteNote(note)
     } catch (failure) {
       setRemoteWorks(null)
       setRemoteNote(failure instanceof Error ? failure.message : String(failure))
     }
   }, [])
 
-  useEffect(() => { void loadRemoteWorks() }, [loadRemoteWorks])
+  /** 账号粉丝日序列：接口不可用就当没有，不打断页面其他部分。 */
+  const loadFollowers = useCallback(async () => {
+    try {
+      setFollowers(await fetchFollowers())
+    } catch {
+      setFollowers([])
+    }
+  }, [])
+
+  useEffect(() => { void loadRemoteWorks(); void loadFollowers() }, [loadRemoteWorks, loadFollowers])
 
   /**
    * 展示用的作品列表：有服务端快照就以它为准，每条取最近一天；
@@ -210,7 +155,12 @@ export default function AnalyticsPage() {
     if (!draft) return
     if (!draft.title.trim()) return flash('先填作品标题')
     const id = editingId || crypto.randomUUID()
-    const row = {...captureMetrics({...draft, title: draft.title.trim()}, 'manual'), id}
+    const platformWorkId = draft.platformWorkId?.trim() ?? ''
+    const values: Omit<Work, 'id'> = {...draft, title: draft.title.trim()}
+    // 留空就不写字段，避免空串占位：服务端按有没有平台作品 ID 决定去重方式
+    if (platformWorkId) values.platformWorkId = platformWorkId
+    else delete values.platformWorkId
+    const row = {...captureMetrics(values, 'manual'), id}
     const result = operations.commit(current => ({
       ...current,
       works: current.works.some(work => work.id === id)
@@ -278,14 +228,16 @@ export default function AnalyticsPage() {
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({csv, source: 'csv'}),
       })
-      const data = await response.json() as {ok?: boolean; result?: {inserted?: number; updated?: number; rejected?: Rejection[]}; error?: string}
+      const data = await response.json() as {ok?: boolean; result?: {inserted?: number; updated?: number; rejected?: Rejection[]; warnings?: string[]}; error?: string}
       if (!response.ok || !data.ok || !data.result) return null
       const imported = {
         inserted: data.result.inserted ?? 0,
         updated: data.result.updated ?? 0,
         rejected: data.result.rejected ?? [],
+        warnings: data.result.warnings ?? [],
       }
       setRejected(imported.rejected)
+      setWarnings(imported.warnings)
       return imported
     } catch {
       return null
@@ -296,6 +248,7 @@ export default function AnalyticsPage() {
     if (!file) return
     const text = await file.text()
     setRejected([])
+    setWarnings([])
     const imported = await importToServer(text)
     if (imported && (imported.inserted > 0 || imported.updated > 0)) {
       await loadRemoteWorks()
@@ -318,12 +271,26 @@ export default function AnalyticsPage() {
   }
 
   const exportCsv = () => {
-    const header = '标题,平台,发布日期,时长,风格,钩子,题材,播放,点赞,评论,转发,收藏,涨粉'
-    const body = works.map(work => [work.title, work.platform, work.publishedAt, work.durationSec, work.style, work.hook, work.topic, work.views, work.likes, work.comments, work.shares, work.saves, work.follows].map(value => `"${String(value).replace(/"/g, '""')}"`).join(','))
+    const header = '标题,平台,发布日期,时长,风格,钩子,题材,播放,点赞,评论,转发,收藏,涨粉,平台作品ID'
+    const body = works.map(work => [work.title, work.platform, work.publishedAt, work.durationSec, work.style, work.hook, work.topic, work.views, work.likes, work.comments, work.shares, work.saves, work.follows, work.platformWorkId ?? ''].map(value => `"${String(value).replace(/"/g, '""')}"`).join(','))
     const url = URL.createObjectURL(new Blob([[header, ...body].join('\n')], {type: 'text/csv'}))
     const link = document.createElement('a')
     link.href = url; link.download = '作品数据.csv'; link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  /** 账号粉丝录入：服务端按 (day, platform) 覆盖写入，写完把列表刷新回来。 */
+  const submitFollowers = async () => {
+    const total = Number(followerDraft.total)
+    if (!followerDraft.total.trim()) return flash('先填账号粉丝总数')
+    if (!Number.isFinite(total) || total < 0) return flash('粉丝总数要填一个不小于 0 的整数')
+    try {
+      const saved = await saveFollowers({day: followerDraft.day, platform: followerDraft.platform, total: Math.round(total)})
+      await loadFollowers()
+      flash(`已记录 ${saved.day} ${followerDraft.platform} 粉丝总数 ${compact(Math.round(total))}`)
+    } catch (failure) {
+      flash(`粉丝数据没写入：${failure instanceof Error ? failure.message : String(failure)}`)
+    }
   }
 
   const field = (label: string, key: keyof Omit<Work, 'id'>, type: 'text' | 'number' | 'date' = 'text') => (
@@ -371,6 +338,47 @@ export default function AnalyticsPage() {
           </ul>
         </section>
       )}
+
+      {warnings.length > 0 && (
+        <section className="an-panel an-stale">
+          <div className="an-panel__head"><h2>导入提示</h2><span className="an-hint">不影响入库，但会影响去重结果</span></div>
+          <ul className="an-stale__list">
+            {warnings.map((warning, index) => (
+              <li key={index}><span className="an-stale__meta">{warning}</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="an-panel an-followers">
+        <div className="an-panel__head"><h2>账号粉丝</h2><span className="an-hint">按平台记某天的账号粉丝总数；同一天同一平台再存一次只覆盖，不会多一行</span></div>
+        <div className="an-fields">
+          <label className="an-field"><span>日期</span>
+            <input type="date" value={followerDraft.day} onChange={event => setFollowerDraft({...followerDraft, day: event.target.value})} />
+          </label>
+          <label className="an-field"><span>平台</span>
+            <select value={followerDraft.platform} onChange={event => setFollowerDraft({...followerDraft, platform: event.target.value})}>
+              {PLATFORMS.map(platform => <option key={platform} value={platform}>{platform}</option>)}
+            </select>
+          </label>
+          <label className="an-field"><span>粉丝总数</span>
+            <input type="number" min={0} value={followerDraft.total} onChange={event => setFollowerDraft({...followerDraft, total: event.target.value})} />
+          </label>
+        </div>
+        <div className="an-form__actions">
+          <button type="button" className="an-btn an-btn--primary" onClick={() => { void submitFollowers() }}>保存粉丝数据</button>
+        </div>
+        {followers.length > 0 ? (
+          <ul className="an-stale__list">
+            {[...followers].reverse().slice(0, 6).map(point => (
+              <li key={`${point.day}-${point.platform}`}>
+                <span className="an-stale__title">{point.day} · {point.platform}</span>
+                <span className="an-stale__meta">粉丝总数 {point.total === null ? '未填' : compact(point.total)}{point.gain === null ? '' : ` · 涨 ${point.gain}`}{point.loss === null ? '' : ` · 掉 ${point.loss}`}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="an-hint">还没有粉丝数据；上面的入口会把记录写进服务端运营库。</p>}
+      </section>
 
       <section className="an-kpis">
         <div><span>作品</span><b>{stats.count}</b></div>
@@ -439,6 +447,7 @@ export default function AnalyticsPage() {
               </select>
             </label>
             {field('发布日期', 'publishedAt', 'date')}
+            {field('平台作品 ID（可选）', 'platformWorkId')}
             {field('时长（秒）', 'durationSec', 'number')}
             {field('风格', 'style')}
             {field('开头钩子', 'hook')}
@@ -450,6 +459,7 @@ export default function AnalyticsPage() {
             {field('收藏', 'saves', 'number')}
             {field('涨粉', 'follows', 'number')}
           </div>
+          <p className="an-hint">「平台作品 ID」留空时服务端只能按标题兜底去重，同一天同标题的作品会被合并成一条；从平台后台复制作品 ID 填进来最稳。</p>
           <div className="an-form__actions">
             <button type="button" className="an-btn an-btn--primary" onClick={save}>保存</button>
             <button type="button" className="an-btn" onClick={() => { setDraft(null); setEditingId(''); setOrigin(null) }}>取消</button>

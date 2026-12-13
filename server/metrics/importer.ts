@@ -206,17 +206,18 @@ export function splitCsvLine(line: string) {
 }
 
 export type ImportRejection = { line: number; error: string };
-export type ImportResult = { inserted: number; updated: number; rejected: ImportRejection[]; rows: number };
+export type ImportResult = { inserted: number; updated: number; rejected: ImportRejection[]; rows: number; warnings: string[] };
 
 /**
  * CSV 导入：按表头对齐列，单行解析失败整行拒收并报行号，绝不为凑数写 0。
- * 没有作品 ID 时退回本地作品 ID，再退回标题（`title:` 前缀），保证同一天同一条只更新不新增。
+ * 没有作品 ID 时退回本地作品 ID，再退回标题（`title:` 前缀），保证同一天同一条只更新不新增；
+ * 用标题兜底的行会在 warnings 里说明，因为同标题作品会被合并。
  */
 export function importCsv(input: string, source: MetricsSource = 'csv'): ImportResult {
   const lines = input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
   const start = lines.findIndex(line => line.trim());
   const rejected: ImportRejection[] = [];
-  if (start < 0) return { inserted: 0, updated: 0, rejected, rows: 0 };
+  if (start < 0) return { inserted: 0, updated: 0, rejected, rows: 0, warnings: [] };
   const headers = splitCsvLine(lines[start]);
   const columns = new Map<Field, number>();
   headers.forEach((header, index) => {
@@ -227,6 +228,7 @@ export function importCsv(input: string, source: MetricsSource = 'csv'): ImportR
     }
   });
   const rows: MetricRow[] = [];
+  let titleFallbacks = 0;
   for (let index = start + 1; index < lines.length; index++) {
     const line = lines[index];
     if (!line.trim()) continue;
@@ -239,8 +241,10 @@ export function importCsv(input: string, source: MetricsSource = 'csv'): ImportR
     try { platform = normalizePlatform(cell('platform')); } catch (error) { reject((error as Error).message); continue; }
     const day = parseDay(cell('day'));
     if (!day) { reject(cell('day') ? `日期「${cell('day')}」无法解析，请用 YYYY-MM-DD` : '日期为空'); continue; }
-    const platformWorkId = cell('platformWorkId') || cell('workId') || (cell('title') ? `title:${cell('title')}` : '');
+    const explicitId = cell('platformWorkId') || cell('workId');
+    const platformWorkId = explicitId || (cell('title') ? `title:${cell('title')}` : '');
     if (!platformWorkId) { reject('缺少作品 ID 或标题，无法按天去重'); continue; }
+    if (!explicitId) titleFallbacks++;
     const counts: Partial<Record<Field, number | null>> = {};
     let bad = '';
     for (const field of ['views', 'likes', 'comments', 'saves', 'shares', 'follows'] as Field[]) {
@@ -267,5 +271,8 @@ export function importCsv(input: string, source: MetricsSource = 'csv'): ImportR
     });
   }
   const written = rows.length ? upsertRows(rows, source) : { inserted: 0, updated: 0 };
-  return { ...written, rejected, rows: rows.length };
+  const warnings = titleFallbacks
+    ? [`${titleFallbacks} 行没有平台作品 ID，已用标题兜底去重：同一天同标题的作品会被合并成一条，建议在 CSV 里补「平台作品ID」列`]
+    : [];
+  return { ...written, rejected, rows: rows.length, warnings };
 }

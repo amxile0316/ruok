@@ -187,3 +187,34 @@ test('本应用导出的 CSV 能原样导回：发布日期与中文表头都认
     assert.equal(JSON.parse(String(rows[0].extra_json)).follows, 36);
   } finally { f.done(); }
 });
+
+test('表头「平台作品ID」认得；缺 ID 的行按标题兜底并给出合并风险提示', () => {
+  const f = fixture();
+  try {
+    const csv = [
+      '标题,平台,发布日期,时长,风格,钩子,题材,播放,点赞,评论,转发,收藏,涨粉,平台作品ID',
+      '带ID,B 站,2026-12-07,40,,,,100,1,2,3,4,5,bili-77',
+      '同标题,小红书,2026-12-07,30,,,,200,1,2,3,4,5,',
+      '同标题,小红书,2026-12-07,30,,,,999,1,2,3,4,5,',
+      '同标题,小红书,2026-12-08,30,,,,300,1,2,3,4,5,',
+    ].join('\n');
+    const result = importCsv(csv);
+    assert.deepEqual(result.rejected, []);
+    assert.equal(result.rows, 4);
+    // 同一天同标题的两行被合并成一条，这正是提示要说的风险
+    assert.deepEqual({ inserted: result.inserted, updated: result.updated }, { inserted: 3, updated: 0 });
+    assert.equal(result.warnings.length, 1);
+    assert.match(result.warnings[0], /3 行没有平台作品 ID/);
+    assert.match(result.warnings[0], /合并/);
+    const ids = metricsDatabase().prepare('SELECT platform_work_id, views FROM metric_snapshots ORDER BY platform_work_id, day').all() as { platform_work_id: string; views: number | null }[];
+    assert.deepEqual(ids.map(row => row.platform_work_id), ['bili-77', 'title:同标题', 'title:同标题']);
+    assert.equal(ids.find(row => row.platform_work_id === 'title:同标题' && row.views === 999)?.views, 999);
+
+    // 带空格的「平台作品 ID」也认得，命中后不再有兜底提示
+    const spaced = ['标题,平台,发布日期,平台作品 ID,播放', '带空格,xhs,2026-12-09,note-9,10'].join('\n');
+    const second = importCsv(spaced);
+    assert.deepEqual(second.rejected, []);
+    assert.deepEqual(second.warnings, []);
+    assert.ok((metricsDatabase().prepare("SELECT 1 AS hit FROM metric_snapshots WHERE platform_work_id='note-9'").get() as { hit: number } | undefined)?.hit);
+  } finally { f.done(); }
+});

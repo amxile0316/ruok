@@ -46,7 +46,7 @@ test('运营数据 API 冒烟：导入 → 按天 → 单作品序列 → 导出
   try {
     const imported = await fetch(`${base}/api/metrics/import`, { method: 'POST', body: JSON.stringify({ csv: CSV, source: 'csv' }) }).then(response => response.json());
     assert.equal(imported.ok, true);
-    assert.deepEqual(imported.result, { inserted: 3, updated: 0, rejected: [] });
+    assert.deepEqual(imported.result, { inserted: 3, updated: 0, rejected: [], warnings: [] });
 
     const again = await fetch(`${base}/api/metrics/import`, { method: 'POST', body: JSON.stringify({ csv: CSV }) }).then(response => response.json());
     assert.deepEqual({ inserted: again.result.inserted, updated: again.result.updated }, { inserted: 0, updated: 3 });
@@ -79,7 +79,7 @@ test('运营数据 API 冒烟：导入 → 按天 → 单作品序列 → 导出
       method: 'POST',
       body: JSON.stringify({ source: 'manual', rows: [{ day: '2026-12-03', platform: '抖音', platformWorkId: 'd-1', views: 5 }, { day: '不是日期', platform: '抖音', platformWorkId: 'd-2' }] }),
     }).then(response => response.json());
-    assert.deepEqual(rows.result, { inserted: 1, updated: 0, rejected: [{ line: 2, error: '日期「不是日期」无法解析，请用 YYYY-MM-DD' }] });
+    assert.deepEqual(rows.result, { inserted: 1, updated: 0, rejected: [{ line: 2, error: '日期「不是日期」无法解析，请用 YYYY-MM-DD' }], warnings: [] });
 
     const followers = await fetch(`${base}/api/metrics/followers`).then(response => response.json());
     assert.deepEqual(followers.result.points, []);
@@ -90,6 +90,53 @@ test('运营数据 API 冒烟：导入 → 按天 → 单作品序列 → 导出
 
     const unknown = await fetch(`${base}/api/metrics/nope`);
     assert.equal(unknown.status, 404);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    f.done();
+  }
+});
+
+test('账号粉丝写入：同日同平台覆盖、平台归一、非法日期 400', async () => {
+  const f = fixture();
+  const server = http.createServer((req, res) => void standardApi(req, res, () => { res.statusCode = 404; res.end(); }));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const post = (body: unknown) => fetch(`${base}/api/metrics/followers`, { method: 'POST', body: JSON.stringify(body) });
+  const points = async () => (await fetch(`${base}/api/metrics/followers`).then(response => response.json())).result.points as Record<string, unknown>[];
+  try {
+    const first = await post({ day: '2026-12-10', platform: 'B站', total: '1,200', gain: 30, loss: 5 });
+    assert.equal(first.status, 200);
+    const saved = (await first.json()).result;
+    assert.deepEqual(
+      { day: saved.day, platform: saved.platform, total: saved.total, gain: saved.gain, loss: saved.loss, source: saved.source },
+      { day: '2026-12-10', platform: 'bilibili', total: 1200, gain: 30, loss: 5, source: 'manual' },
+    );
+
+    // 同一天同一平台再写一次：覆盖而不是新增，斜杠日期与别名平台也认
+    const second = await post({ day: '2026/12/10', platform: '哔哩哔哩', total: 1300 });
+    assert.equal(second.status, 200);
+    const rows = await points();
+    assert.equal(rows.length, 1);
+    assert.deepEqual(
+      { day: rows[0].day, platform: rows[0].platform, total: rows[0].total, gain: rows[0].gain, loss: rows[0].loss },
+      { day: '2026-12-10', platform: 'bilibili', total: 1300, gain: null, loss: null },
+    );
+
+    const badDay = await post({ day: '2026-13-01', platform: '抖音', total: 10 });
+    assert.equal(badDay.status, 400);
+    assert.match((await badDay.json()).error, /无法解析，请用 YYYY-MM-DD/);
+
+    const noTotal = await post({ day: '2026-12-11', platform: '抖音' });
+    assert.equal(noTotal.status, 400);
+    assert.match((await noTotal.json()).error, /粉丝总数/);
+
+    const badPlatform = await post({ day: '2026-12-11', platform: '快手', total: 10 });
+    assert.equal(badPlatform.status, 400);
+    assert.match((await badPlatform.json()).error, /不认识的平台/);
+
+    // 被拒的写入不能落库
+    assert.equal((await points()).length, 1);
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
