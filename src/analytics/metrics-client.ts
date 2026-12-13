@@ -144,3 +144,33 @@ export async function saveFollowers(input: FollowerInput, fetchImpl: FetchLike =
   if (!response.ok || !data.ok || !data.result) throw Error(data.error || '粉丝数据没有写入服务端')
   return {day: String(data.result.day ?? input.day), platform: String(data.result.platform ?? input.platform), total: data.result.total ?? null}
 }
+
+/** 采集结果里每条作品的回执，note 说明「为什么这天没有增量」（首次采集 / 平台不公开播放 / 累计回退）。 */
+export type CollectWork = {platformWorkId: string; title: string; day: string; views: number | null; viewsTotal: number | null; note: string}
+
+/** 一次平台采集的结果：字段名以 server/metrics/collect.ts 的 CollectResult 为准。 */
+export type CollectResult = {
+  runId: number
+  platform: string
+  day: string
+  inserted: number
+  updated: number
+  works: CollectWork[]
+  warnings: string[]
+  followers: {total: number; gain: number | null} | null
+}
+
+/** 触发一次公开数据采集；平台只支持 B 站与 X，其余服务端会回中文错误。 */
+export async function collectFromPlatform(
+  input: {platform: string; targets?: string; uid?: string; limit?: number},
+  fetchImpl: FetchLike = fetch,
+): Promise<CollectResult> {
+  const response = await fetchImpl('/api/metrics/collect', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(input),
+  })
+  const data = await response.json() as {ok?: boolean; result?: CollectResult; error?: string}
+  if (!response.ok || !data.ok || !data.result) throw Error(data.error || '采集没有返回结果')
+  return data.result
+}

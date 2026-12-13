@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {Link, useNavigate} from 'react-router'
 import {attribute,captureMetrics,emptyWork,METRICS_STALE_DAYS,metricsOf,parseCsv,pendingMetrics,PLATFORMS,staleWorks,summarize,suggestions,trend,type Work} from './model.ts'
-import {fetchFollowers,fetchWorks,saveFollowers,type FollowerPoint} from './metrics-client.ts'
+import {fetchFollowers,fetchWorks,saveFollowers,collectFromPlatform,type FollowerPoint} from './metrics-client.ts'
 import {takeAnalyticsHandoff,topicsHandoffFromWork,writeTopicsHandoff,type AnalyticsHandoff} from '@/workspace/handoff'
 import {useOperations} from '@/operations/useOperations.ts'
 import {appendProfileMemory} from '@/operations/model.ts'
@@ -11,6 +11,12 @@ import './analytics.css'
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`
 const compact = (value: number) => (value >= 10000 ? `${(value / 10000).toFixed(1)} 万` : String(value))
 const sourceLabel = (source: Work['metricsSource']) => source === 'csv' ? 'CSV 导入' : source === 'api' ? '平台回采' : '手动录入'
+
+/** 采集器目前只覆盖两个平台；其余平台公开数据要么拿不到，要么风险高，不做。 */
+const COLLECT_PLATFORMS = [
+  {id: 'bilibili', label: 'B 站', hint: '贴作品链接或 BV 号；填 UID 就顺带采最近作品与粉丝'},
+  {id: 'x', label: 'X', hint: '贴帖子链接；X 只公开赞与回复，没有播放量'},
+] as const
 
 type Rejection = {line: string | number; error: string}
 type ImportedRows = {inserted: number; updated: number; rejected: Rejection[]; warnings: string[]}
@@ -63,6 +69,9 @@ export default function AnalyticsPage() {
   const [warnings, setWarnings] = useState<string[]>([])
   const [followers, setFollowers] = useState<FollowerPoint[]>([])
   const [followerDraft, setFollowerDraft] = useState<{day: string; platform: string; total: string}>({day: new Date().toISOString().slice(0, 10), platform: PLATFORMS[0], total: ''})
+  const [collectDraft, setCollectDraft] = useState<{platform: 'bilibili' | 'x'; targets: string; uid: string}>({platform: 'bilibili', targets: '', uid: ''})
+  const [collecting, setCollecting] = useState(false)
+  const [collectNote, setCollectNote] = useState('')
   const [selected, setSelected] = useState('')
   const [editingId, setEditingId] = useState('')
   const [draft, setDraft] = useState<Omit<Work, 'id'> | null>(null)
@@ -300,6 +309,35 @@ export default function AnalyticsPage() {
     }
   }
 
+  /**
+   * 平台采集：服务端只读公开数据，采完刷新作品与粉丝列表。
+   * 每条作品都可能带一句 note（首次采集没有增量、平台不公开播放、累计回退），原样展示给用户。
+   */
+  const submitCollect = async () => {
+    if (collecting) return
+    if (!collectDraft.targets.trim() && !(collectDraft.platform === 'bilibili' && collectDraft.uid.trim())) {
+      return flash('先贴作品链接或 BV 号，或者填一个 B 站账号 UID')
+    }
+    setCollecting(true)
+    setCollectNote('')
+    try {
+      const result = await collectFromPlatform({platform: collectDraft.platform, targets: collectDraft.targets, uid: collectDraft.uid})
+      await Promise.all([loadRemoteWorks(), loadFollowers()])
+      const follower = result.followers
+        ? `；账号粉丝 ${compact(result.followers.total)}${result.followers.gain === null ? '（还没有上一次可比）' : `（较上次 +${result.followers.gain}）`}`
+        : ''
+      const head = `采到 ${result.works.length} 条：新增 ${result.inserted}、覆盖 ${result.updated}`
+      setCollectNote(
+        [head + follower, ...result.works.filter(work => work.note).slice(0, 3).map(work => `${work.title || work.platformWorkId}：${work.note}`), ...result.warnings.slice(0, 3)].join(' · '),
+      )
+      flash(head + follower)
+    } catch (failure) {
+      flash(`采集失败：${failure instanceof Error ? failure.message : String(failure)}`)
+    } finally {
+      setCollecting(false)
+    }
+  }
+
   const field = (label: string, key: keyof Omit<Work, 'id'>, type: 'text' | 'number' | 'date' = 'text') => (
     <label className="an-field">
       <span>{label}</span>
@@ -376,6 +414,43 @@ export default function AnalyticsPage() {
           </ul>
         </section>
       )}
+
+      <section className="an-panel an-collect">
+        <div className="an-panel__head"><h2>平台采集</h2><span className="an-hint">只读平台公开数据，不登录也不存账号；B 站记累计播放并按天算增量，X 只有赞与回复</span></div>
+        <div className="an-fields">
+          <label className="an-field"><span>平台</span>
+            <select
+              value={collectDraft.platform}
+              onChange={event => setCollectDraft({...collectDraft, platform: event.target.value === 'x' ? 'x' : 'bilibili'})}
+            >
+              {COLLECT_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </label>
+          <label className="an-field"><span>账号 UID（B 站可选）</span>
+            <input
+              type="text"
+              placeholder="546195 或空间链接"
+              value={collectDraft.uid}
+              disabled={collectDraft.platform !== 'bilibili'}
+              onChange={event => setCollectDraft({...collectDraft, uid: event.target.value})}
+            />
+          </label>
+        </div>
+        <label className="an-field"><span>作品链接或 ID（每行一个）</span>
+          <textarea
+            rows={3}
+            value={collectDraft.targets}
+            placeholder={COLLECT_PLATFORMS.find(item => item.id === collectDraft.platform)?.hint}
+            onChange={event => setCollectDraft({...collectDraft, targets: event.target.value})}
+          />
+        </label>
+        <div className="an-form__actions">
+          <button type="button" className="an-btn an-btn--primary" disabled={collecting} onClick={() => { void submitCollect() }}>
+            {collecting ? '采集进行中…' : '开始采集'}
+          </button>
+        </div>
+        {collectNote ? <p className="an-hint">{collectNote}</p> : <p className="an-hint">第一次采集只记下平台累计值，第二天再采才有当天增量。</p>}
+      </section>
 
       <section className="an-panel an-followers">
         <div className="an-panel__head"><h2>账号粉丝</h2><span className="an-hint">按平台记某天的账号粉丝总数；同一天同一平台再存一次只覆盖，不会多一行</span></div>

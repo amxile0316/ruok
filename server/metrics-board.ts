@@ -5,6 +5,9 @@
  * 1. 播放为 0 或缺失时，互动率一律 null —— 不返回 0，也绝不让 0/0 变成 NaN；
  * 2. 区间里没有数据的日期在趋势里是 null 而不是 0 —— 界面据此断线，
  *    不会画出「当天播放跌到 0」的假曲线。
+ *
+ * 一条口径（与采集器一致）：快照的数值列是「当天新增」，卡片、趋势、平台对比都按天相加；
+ * 平台累计原值在 extra_json 的 *Total 里，只给作品排行用，跨天相加会重复计数。
  */
 import { metricsDatabase } from './metrics/db.ts';
 import { ensureMetricsSchema } from './metrics/migrate.ts';
@@ -74,37 +77,51 @@ type Row = {
   platform: string;
   platformWorkId: string;
   views: number | null;
+  viewsTotal: number | null;
   likes: number | null;
   comments: number | null;
   saves: number | null;
   shares: number | null;
+  /** 平台累计互动（采集器写的四项 *Total 之和）；手动录入没有，为 null。 */
+  interactionTotal: number | null;
   follows: number | null;
+  /** 采集器写进 extra_json 的标题；手动录入没有，为 null。 */
+  title: string | null;
   collectedAt: string;
 };
 
-/** 涨粉存在 extra_json 里（导入器与手动录入都这么写），读不出来就是 null。 */
-const followsOf = (raw: unknown) => {
-  if (typeof raw !== 'string' || !raw) return null;
+const extraObject = (raw: unknown): Record<string, unknown> => {
+  if (typeof raw !== 'string' || !raw) return {};
   try {
-    const extra = JSON.parse(raw) as Record<string, unknown>;
-    return finite(extra?.follows);
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
   } catch {
-    return null;
+    return {};
   }
 };
 
-const rowOf = (raw: Record<string, unknown>): Row => ({
-  day: String(raw.day),
-  platform: String(raw.platform),
-  platformWorkId: String(raw.platform_work_id),
-  views: finite(raw.views),
-  likes: finite(raw.likes),
-  comments: finite(raw.comments),
-  saves: finite(raw.saves),
-  shares: finite(raw.shares),
-  follows: followsOf(raw.extra_json),
-  collectedAt: typeof raw.collected_at === 'string' ? raw.collected_at : '',
-});
+const rowOf = (raw: Record<string, unknown>): Row => {
+  const extra = extraObject(raw.extra_json);
+  const interactionTotals = ['likesTotal', 'commentsTotal', 'savesTotal', 'sharesTotal'].map(key => finite(extra[key]));
+  return {
+    day: String(raw.day),
+    platform: String(raw.platform),
+    platformWorkId: String(raw.platform_work_id),
+    views: finite(raw.views),
+    // 数值列存的是「当天新增」，排行榜要的是累计：优先取平台原值，手动录入没有原值就退回数值列。
+    viewsTotal: finite(extra.viewsTotal) ?? finite(raw.views),
+    likes: finite(raw.likes),
+    comments: finite(raw.comments),
+    saves: finite(raw.saves),
+    shares: finite(raw.shares),
+    interactionTotal: interactionTotals.some(value => value !== null)
+      ? interactionTotals.reduce<number>((sum, value) => sum + (value ?? 0), 0)
+      : null,
+    follows: finite(extra.follows),
+    title: typeof extra.title === 'string' && extra.title.trim() ? extra.title.trim() : null,
+    collectedAt: typeof raw.collected_at === 'string' ? raw.collected_at : '',
+  };
+};
 
 /** 求和但要分清「没有数据」与「数据是 0」：全是 null 时返回 null。 */
 const total = (values: (number | null)[]): number | null =>
@@ -148,14 +165,30 @@ export function buildBoard(filters: BoardFilters = {}): Board {
   const current = rows.filter(row => row.day >= from);
   const previous = rows.filter(row => row.day < from);
 
-  // 卡片按周期合计；互动用四个互动指标之和，涨粉取 extra_json.follows。
-  const sumOf = (list: Row[]) => ({
+  // 涨粉优先读账号粉丝表：采集器写的是「平台累计粉丝的当天差」，是全账号口径；
+  // 表里没有记录时回退到快照里的 extra.follows（手动/CSV 按作品填的涨粉）。
+  const followerRows = db
+    .prepare(
+      `SELECT day, gain FROM account_followers WHERE day >= ? AND day <= ? AND gain IS NOT NULL${platform ? ' AND platform = ?' : ''}`,
+    )
+    .all(...(platform ? [previousFrom, to, platform] : [previousFrom, to])) as { day: string; gain: number | null }[];
+  const followerByDay = new Map<string, number>();
+  for (const row of followerRows) followerByDay.set(row.day, (followerByDay.get(row.day) ?? 0) + (row.gain ?? 0));
+  const useFollowerTable = followerByDay.size > 0;
+  const followsInRange = (list: Row[], start: string, end: string) => {
+    if (!useFollowerTable) return total(list.map(row => row.follows));
+    const values = [...followerByDay].filter(([day]) => day >= start && day <= end).map(([, gain]) => gain);
+    return values.length ? values.reduce((sum, gain) => sum + gain, 0) : null;
+  };
+
+  // 卡片按周期合计；互动用四个互动指标之和，涨粉取上面的口径。
+  const sumOf = (list: Row[], start: string, end: string) => ({
     views: total(list.map(row => row.views)) ?? 0,
     interaction: total(list.map(interactionOf)) ?? 0,
-    follows: total(list.map(row => row.follows)) ?? 0,
+    follows: followsInRange(list, start, end) ?? 0,
   });
-  const now = sumOf(current);
-  const before = sumOf(previous);
+  const now = sumOf(current, from, to);
+  const before = sumOf(previous, previousFrom, shiftDay(from, -1));
   const nowRate = rateOf(total(current.map(interactionOf)), total(current.map(row => row.views)));
   const beforeRate = rateOf(total(previous.map(interactionOf)), total(previous.map(row => row.views)));
 
@@ -170,7 +203,7 @@ export function buildBoard(filters: BoardFilters = {}): Board {
       day,
       views: total(list.map(row => row.views)),
       interaction: total(list.map(interactionOf)),
-      follows: total(list.map(row => row.follows)),
+      follows: useFollowerTable ? (followerByDay.get(day) ?? null) : total(list.map(row => row.follows)),
     });
   }
 
@@ -192,7 +225,7 @@ export function buildBoard(filters: BoardFilters = {}): Board {
     })
     .sort((a, b) => b.views - a.views || a.platformName.localeCompare(b.platformName, 'zh-Hans-CN'));
 
-  // 作品排行：每条作品取区间内最近一天的那行快照（播放是累计值，跨天相加会重复计数）。
+  // 作品排行：每条作品取区间内最近一天的那行快照，用平台累计值比较（数值列是当天新增，跨天相加会重复计数）。
   const latest = new Map<string, Row>();
   for (const row of current) {
     const key = `${row.platform}\u0000${row.platformWorkId}`;
@@ -201,15 +234,16 @@ export function buildBoard(filters: BoardFilters = {}): Board {
   }
   const topWorks: BoardWork[] = [...latest.values()]
     .map(row => {
-      const interaction = interactionOf(row);
+      // 播放与互动都按累计口径取，互动率才是「累计互动 / 累计播放」；没有累计值时退回当天值。
+      const interaction = row.interactionTotal ?? interactionOf(row);
       return {
         platformWorkId: row.platformWorkId,
-        title: titleOf(row.platformWorkId),
+        title: row.title ?? titleOf(row.platformWorkId),
         platform: row.platform,
         platformName: platformName(row.platform),
-        views: row.views,
+        views: row.viewsTotal,
         interaction,
-        engagementRate: rateOf(interaction, row.views),
+        engagementRate: rateOf(interaction, row.viewsTotal),
         day: row.day,
       };
     })

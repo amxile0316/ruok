@@ -1,0 +1,279 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { closeMetricsDatabase } from './metrics/db.ts';
+import { collectMetrics, recentCollectRuns } from './metrics/collect.ts';
+import { writeFollower } from './metrics/followers.ts';
+import {
+  parseBilibiliMid,
+  parseBilibiliRefs,
+  signWbi,
+} from './metrics/collectors/bilibili.ts';
+import { parseXRefs } from './metrics/collectors/x.ts';
+import type { HttpText } from './metrics/collectors/http.ts';
+import { dechunk, parseHttpResponse, parseProxyValue } from './metrics/collectors/proxy.ts';
+import { buildBoard } from './metrics-board.ts';
+
+const ENV = ['RUOK_METRICS_DB', 'OPENTAKE_STANDARD_USER_DATA', 'LINKREADER_SYSTEM_SETTINGS_FILE', 'LINK_READER_PROJECTS_DIR'];
+
+/** 每个用例一个临时库：采集写进去的数据互不影响。 */
+function fixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruok-metrics-collect-'));
+  const before = ENV.map(name => process.env[name]);
+  process.env.RUOK_METRICS_DB = path.join(dir, 'metrics.db');
+  process.env.OPENTAKE_STANDARD_USER_DATA = dir;
+  process.env.LINKREADER_SYSTEM_SETTINGS_FILE = path.join(dir, 'settings.json');
+  process.env.LINK_READER_PROJECTS_DIR = path.join(dir, 'projects');
+  return {
+    done() {
+      closeMetricsDatabase();
+      ENV.forEach((name, index) => {
+        const value = before[index];
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      });
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+/** 可注入的假站点：只按 URL 应答，测代码里绝不发真实请求。 */
+function stubHttp(route: (url: string) => { status?: number; body: unknown } | undefined) {
+  const calls: string[] = [];
+  const http: HttpText = async url => {
+    calls.push(url);
+    const hit = route(url);
+    if (!hit) return { status: 404, body: '{}' };
+    return { status: hit.status ?? 200, body: typeof hit.body === 'string' ? hit.body : JSON.stringify(hit.body) };
+  };
+  return { http, calls };
+}
+
+const view = (bvid: string, stat: Record<string, number>) => ({
+  code: 0,
+  data: {
+    bvid,
+    title: `作品 ${bvid}`,
+    pubdate: 1_765_000_000,
+    owner: { mid: 546195, name: '测试账号' },
+    stat: { danmaku: 3, coin: 4, like: 0, reply: 0, favorite: 0, share: 0, ...stat },
+  },
+});
+
+const IMG_KEY = '7cd084941338484aae1ad9425b84077c';
+const SUB_KEY = '4932caff0ff746eac0e4d53d5a9f9b0f';
+const navBody = { code: -101, data: { wbi_img: { img_url: `https://i0.hdslb.com/bfs/wbi/${IMG_KEY}.png`, sub_url: `https://i0.hdslb.com/bfs/wbi/${SUB_KEY}.png` } } };
+
+test('B 站作品号：BV、av、完整链接都认，重复只留一个', () => {
+  const refs = parseBilibiliRefs(
+    'https://www.bilibili.com/video/BV1GJ411x7h7?p=1 和 BV1GJ411x7h7\nhttps://b23.tv/av80433022，av170001',
+  );
+  assert.deepEqual(refs, ['BV1GJ411x7h7', 'av80433022', 'av170001']);
+  assert.deepEqual(parseBilibiliRefs('随便一段没有作品号的文字'), []);
+  // 小写 av 也认，避免用户手打不一致
+  assert.deepEqual(parseBilibiliRefs('av170001 AV170001'), ['av170001']);
+});
+
+test('B 站 UID：空间链接与纯数字都认，别的东西给 null', () => {
+  assert.equal(parseBilibiliMid('https://space.bilibili.com/546195/video'), '546195');
+  assert.equal(parseBilibiliMid(' 546195 '), '546195');
+  assert.equal(parseBilibiliMid('BV1GJ411x7h7'), null);
+});
+
+test('X 帖子 ID：status 链接、id 参数与裸数字都认', () => {
+  assert.deepEqual(parseXRefs('https://x.com/jack/status/20 https://twitter.com/jack/statuses/21'), ['20', '21']);
+  assert.deepEqual(parseXRefs('20\nhttps://x.com/jack/status/20'), ['20']);
+  assert.deepEqual(parseXRefs('https://cdn.syndication.twimg.com/tweet-result?id=22'), ['22']);
+  assert.deepEqual(parseXRefs('没有帖子 ID'), []);
+});
+
+test('wbi 签名：参数顺序不影响结果，时间戳变了签名就变', () => {
+  const keys = { imgKey: IMG_KEY, subKey: SUB_KEY };
+  const signed = signWbi({ mid: '546195', ps: '3' }, keys, 1_700_000_000_000);
+  assert.match(signed, /^mid=546195&ps=3&wts=1700000000&w_rid=[0-9a-f]{32}$/);
+  assert.equal(signWbi({ ps: '3', mid: '546195' }, keys, 1_700_000_000_000), signed);
+  assert.notEqual(signWbi({ mid: '546195', ps: '3' }, keys, 1_700_000_001_000), signed);
+});
+
+test('系统代理：host:port 与 http=/https= 写法都认，读不出来给 null', () => {
+  assert.deepEqual(parseProxyValue('127.0.0.1:17890'), { host: '127.0.0.1', port: 17890 });
+  assert.deepEqual(parseProxyValue('http://127.0.0.1:7890/'), { host: '127.0.0.1', port: 7890 });
+  assert.deepEqual(parseProxyValue('http=10.0.0.2:8888;https=10.0.0.3:8889'), { host: '10.0.0.3', port: 8889 });
+  assert.equal(parseProxyValue(''), null);
+  assert.equal(parseProxyValue('socks=127.0.0.1:1080'), null, 'SOCKS 不支持就用直连，不猜');
+  assert.equal(parseProxyValue('127.0.0.1'), null);
+});
+
+test('代理隧道响应：普通响应与 chunked 都能解出状态码和正文', () => {
+  const plain = Buffer.from('HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"code":0}', 'latin1');
+  assert.deepEqual(parseHttpResponse(plain), { status: 200, body: '{"code":0}' });
+
+  const chunked = Buffer.concat([
+    Buffer.from('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n', 'latin1'),
+    Buffer.from('5\r\n{"cod\r\n', 'latin1'),
+    Buffer.from('5\r\ne":0}\r\n', 'latin1'),
+    Buffer.from('0\r\n\r\n', 'latin1'),
+  ]);
+  assert.deepEqual(parseHttpResponse(chunked), { status: 200, body: '{"code":0}' });
+  assert.equal(dechunk(Buffer.from('3\r\nabc\r\n0\r\n\r\n', 'latin1')).toString('utf8'), 'abc');
+
+  // 头部都没收到的半截响应不能崩，状态码按 0 报
+  assert.equal(parseHttpResponse(Buffer.from('oops', 'latin1')).status, 0);
+});
+
+test('B 站单作品：首次只记累计，第二天算当天增量，同一天重采幂等', async () => {
+  const f = fixture();
+  try {
+    let views = 1000;
+    const { http } = stubHttp(url =>
+      url.includes('/x/web-interface/view') ? { body: view('BV1xx411c7mD', { view: views, like: 100, reply: 10, favorite: 5, share: 2 }) } : undefined,
+    );
+
+    const first = await collectMetrics({ platform: 'bilibili', targets: 'https://www.bilibili.com/video/BV1xx411c7mD', today: '2026-12-12', http });
+    assert.equal(first.inserted, 1);
+    assert.equal(first.works[0].views, null, '没有上一条快照时不能拿累计冒充当天');
+    assert.equal(first.works[0].viewsTotal, 1000);
+    assert.match(first.works[0].note, /首次采集只记累计/);
+
+    views = 1250;
+    const second = await collectMetrics({ platform: 'bilibili', targets: 'BV1xx411c7mD', today: '2026-12-13', http });
+    assert.equal(second.works[0].views, 250);
+
+    // 同一天再采一次：覆盖同一行，增量仍相对 12-12 的累计，不叠加
+    views = 1300;
+    const again = await collectMetrics({ platform: 'bilibili', targets: 'BV1xx411c7mD', today: '2026-12-13', http });
+    assert.equal(again.updated, 1);
+    assert.equal(again.works[0].views, 300);
+
+    const board = buildBoard({ days: 2, today: '2026-12-13' });
+    assert.equal(board.cards.views.value, 300, '卡片是当天增量相加，不是累计相加');
+    assert.equal(board.trend[1].views, 300);
+    assert.equal(board.topWorks[0].views, 1300, '排行用平台累计值');
+    assert.equal(board.topWorks[0].title, '作品 BV1xx411c7mD');
+    assert.ok(!JSON.stringify(board).includes('NaN'));
+  } finally {
+    f.done();
+  }
+});
+
+test('B 站累计回退：不给负增量，也不补 0，只留一条警告', async () => {
+  const f = fixture();
+  try {
+    let views = 1000;
+    const { http } = stubHttp(url => (url.includes('/x/web-interface/view') ? { body: view('BV1yy411c7mE', { view: views }) } : undefined));
+    await collectMetrics({ platform: 'bilibili', targets: 'BV1yy411c7mE', today: '2026-12-12', http });
+    views = 980;
+    const result = await collectMetrics({ platform: 'bilibili', targets: 'BV1yy411c7mE', today: '2026-12-13', http });
+    assert.equal(result.works[0].views, null);
+    assert.equal(result.works[0].viewsTotal, 980);
+    assert.match(result.works[0].note, /累计播放回退/);
+    assert.match(result.warnings.join('|'), /比上次（2026-12-12）小/);
+  } finally {
+    f.done();
+  }
+});
+
+test('账号 UID：签名拉最近作品、粉丝按天算涨粉，运行记录落库', async () => {
+  const f = fixture();
+  try {
+    const { http, calls } = stubHttp(url => {
+      if (url.includes('/x/web-interface/nav')) return { body: navBody };
+      if (url.includes('/x/space/wbi/arc/search')) return { body: { code: 0, data: { list: { vlist: [{ bvid: 'BV1aa411c7m1' }, { bvid: 'BV1bb411c7m2' }] } } } };
+      if (url.includes('/x/web-interface/view')) {
+        const bvid = /bvid=([^&]+)/.exec(url)?.[1] ?? 'unknown';
+        return { body: view(bvid, { view: 500 }) };
+      }
+      if (url.includes('/x/relation/stat')) return { body: { code: 0, data: { follower: 1020 } } };
+      return undefined;
+    });
+    writeFollower({ day: '2026-12-12', platform: 'bilibili', total: 1000, gain: null, loss: null, source: 'api' });
+
+    const result = await collectMetrics({
+      platform: 'bilibili',
+      targets: '',
+      uid: 'https://space.bilibili.com/546195/video',
+      limit: 5,
+      today: '2026-12-13',
+      http,
+    });
+    assert.equal(result.works.length, 2);
+    assert.deepEqual(result.works.map(work => work.platformWorkId), ['BV1aa411c7m1', 'BV1bb411c7m2']);
+    assert.equal(result.followers?.total, 1020);
+    assert.equal(result.followers?.gain, 20);
+    assert.ok(calls.some(url => url.includes('w_rid=')), '账号作品列表要带 wbi 签名');
+
+    const runs = recentCollectRuns();
+    assert.equal(runs[0].status, 'ok');
+    assert.equal(runs[0].platformName, 'B 站');
+    assert.match(runs[0].startedAt, /^\d{4}-\d{2}-\d{2}T/);
+
+    // 看板涨粉优先读账号粉丝表，而不是快照里的 extra.follows
+    const board = buildBoard({ days: 2, today: '2026-12-13' });
+    assert.equal(board.cards.follows.value, 20);
+    assert.equal(board.trend[1].follows, 20);
+  } finally {
+    f.done();
+  }
+});
+
+test('X 单帖：只记赞与回复，播放留空并说明原因', async () => {
+  const f = fixture();
+  try {
+    let likes = 300;
+    let replies = 12;
+    const { http } = stubHttp(url =>
+      url.includes('syndication')
+        ? {
+            body: {
+              __typename: 'Tweet',
+              id_str: '20',
+              created_at: '2006-03-21T20:50:14.000Z',
+              text: 'just setting up my twttr',
+              favorite_count: likes,
+              conversation_count: replies,
+              user: { name: 'jack', screen_name: 'jack' },
+            },
+          }
+        : undefined,
+    );
+    const first = await collectMetrics({ platform: 'x', targets: 'https://x.com/jack/status/20', today: '2026-12-12', http });
+    assert.equal(first.works[0].platformWorkId, '20');
+    assert.equal(first.works[0].views, null);
+    assert.equal(first.works[0].viewsTotal, null);
+    assert.match(first.works[0].note, /不公开播放量/);
+
+    likes = 310;
+    replies = 14;
+    const second = await collectMetrics({ platform: 'x', targets: 'https://x.com/jack/status/20', today: '2026-12-13', http });
+    assert.equal(second.works[0].views, null);
+
+    const board = buildBoard({ days: 2, today: '2026-12-13' });
+    assert.equal(board.trend[1].interaction, 12, '第二天互动增量 = 赞 +10 与回复 +2');
+    assert.equal(board.cards.engagementRate.value, null, '没有播放就不给互动率');
+    assert.equal(board.topWorks[0].views, null);
+    assert.equal(board.topWorks[0].interaction, 324, '排行用平台累计互动');
+    assert.ok(!JSON.stringify(board).includes('NaN'));
+  } finally {
+    f.done();
+  }
+});
+
+test('采集失败要留痕：一条都没采到时报错，运行记录标成 error', async () => {
+  const f = fixture();
+  try {
+    const { http } = stubHttp(() => ({ body: { code: -404, message: '啥都没有' } }));
+    await assert.rejects(
+      () => collectMetrics({ platform: 'bilibili', targets: 'BV1xx411c7mD', today: '2026-12-13', http }),
+      /一条都没采到/,
+    );
+    const runs = recentCollectRuns();
+    assert.equal(runs[0].status, 'error');
+    assert.match(runs[0].error ?? '', /一条都没采到/);
+    // 抖音、小红书这些还没有公开采集器，要明确说不支持，而不是静默成功
+    await assert.rejects(() => collectMetrics({ platform: '小红书', targets: 'x' }), /还没有公开数据采集器/);
+  } finally {
+    f.done();
+  }
+});

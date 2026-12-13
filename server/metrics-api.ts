@@ -4,6 +4,8 @@ import { metricsDatabase } from './metrics/db.ts';
 import { ensureMetricsSchema } from './metrics/migrate.ts';
 import { importCsv, normalizePlatform, parseCount, parseDay, upsertRows, type ImportRejection, type MetricRow } from './metrics/importer.ts';
 import { buildBoard } from './metrics-board.ts';
+import { collectMetrics, recentCollectRuns } from './metrics/collect.ts';
+import { writeFollower } from './metrics/followers.ts';
 import { SNAPSHOT_COLUMNS } from './metrics/schema.ts';
 import { METRIC_SOURCES, type MetricsSource } from '../src/analytics/model.ts';
 
@@ -118,13 +120,7 @@ export function upsertFollowers(input: FollowersInput) {
   const loss = parseCount(input.loss);
   const source: MetricsSource = METRIC_SOURCES.includes(input.source as MetricsSource) ? input.source as MetricsSource : 'manual';
   const collectedAt = new Date().toISOString();
-  db()
-    .prepare(`INSERT INTO account_followers (day, platform, total, gain, loss, source, collected_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (day, platform) DO UPDATE SET
-        total=excluded.total, gain=excluded.gain, loss=excluded.loss, source=excluded.source, collected_at=excluded.collected_at`)
-    .run(day, platform, total, gain, loss, source, collectedAt);
-  return { day, platform, total, gain, loss, source, collectedAt };
+  return writeFollower({ day, platform, total, gain, loss, source, collectedAt });
 }
 
 const csvCell = (value: unknown) => {
@@ -171,6 +167,12 @@ export async function handleMetricsApi(req: IncomingMessage, res: ServerResponse
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="metrics-snapshots.csv"');
       return res.end(csv);
+    }
+    if (parts[0] === 'collect' && parts.length === 1 && req.method === 'POST') {
+      return sendJson(res, 200, { ok: true, result: await collectMetrics(await bodyJson(req)) });
+    }
+    if (parts[0] === 'collect-runs' && parts.length === 1 && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, result: { runs: recentCollectRuns(Number(params.get('limit')) || 10) } });
     }
     if (parts[0] === 'import' && parts.length === 1 && req.method === 'POST') {
       const body = await bodyJson(req) as { csv?: unknown; rows?: unknown; source?: unknown };
