@@ -126,6 +126,19 @@ export function extractXhsNote(state: unknown, noteId: string): XhsNoteStat | nu
   return xhsStatFromRaw(note, noteId);
 }
 
+/**
+ * 登录成功的页面信号：必须离开 /login。
+ * 登录页本身就会下发游客 web_session，只看 cookie 会把未登录误判成已登录。
+ */
+export function leftLoginPage(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return /(^|\.)xiaohongshu\.com$/i.test(parsed.hostname) && !parsed.pathname.startsWith('/login');
+  } catch {
+    return false;
+  }
+}
+
 const WORKER = fileURLToPath(new URL('./xhs-worker.ts', import.meta.url));
 const LOGIN_WORKER = fileURLToPath(new URL('./xhs-login-worker.ts', import.meta.url));
 

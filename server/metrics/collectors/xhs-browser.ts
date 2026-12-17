@@ -12,7 +12,7 @@ import platform from '../../platform.ts';
 import { chromePath } from '../../general/runtime-tools.ts';
 import { directHostRules } from './browser-net.ts';
 import { pause } from './http.ts';
-import { xhsStatFromRaw, type XhsLoginResult, type XhsNoteStat, type XhsRef } from './xhs.ts';
+import { leftLoginPage, xhsStatFromRaw, type XhsLoginResult, type XhsNoteStat, type XhsRef } from './xhs.ts';
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -124,9 +124,13 @@ export async function openXhsLoginWindow(timeoutMs = 180_000): Promise<XhsLoginR
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       try {
-        if (await hasSession(context)) return { ok: true, message: '已登录小红书，登录窗口已关闭' };
-        if (!context.pages().some(item => !item.isClosed())) {
-          return { ok: false, message: '登录窗口已关闭，没检测到登录成功' };
+        const open = context.pages().filter(item => !item.isClosed());
+        if (!open.length) return { ok: false, message: '登录窗口已关闭，没检测到登录成功' };
+        // 登录页一打开就会发游客 web_session，不能只看 cookie；必须等页面离开 /login 才算登录成功。
+        const landed = open.some(item => leftLoginPage(item.url()));
+        if (landed && (await hasSession(context))) {
+          await pause(2000);
+          return { ok: true, message: '已登录小红书，登录窗口已关闭' };
         }
       } catch {
         return { ok: false, message: '登录窗口已关闭，没检测到登录成功' };

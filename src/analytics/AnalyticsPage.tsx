@@ -12,13 +12,16 @@ const pct = (value: number) => `${(value * 100).toFixed(1)}%`
 const compact = (value: number) => (value >= 10000 ? `${(value / 10000).toFixed(1)} 万` : String(value))
 const sourceLabel = (source: Work['metricsSource']) => source === 'csv' ? 'CSV 导入' : source === 'api' ? '平台回采' : '手动录入'
 
-/** 采集器目前覆盖四个平台；抖音靠浏览器渲染公开页，小红书靠已登录的持久化浏览器会话。 */
+/** 采集器目前覆盖五个平台；抖音靠浏览器渲染公开页，小红书靠已登录的持久化浏览器会话，YouTube 走官方 Data API。 */
 const COLLECT_PLATFORMS = [
   {id: 'bilibili', label: 'B 站', hint: '贴作品链接或 BV 号；填 UID 就顺带采最近作品与粉丝'},
   {id: 'x', label: 'X', hint: '贴帖子链接；X 只公开赞与回复，没有播放量'},
   {id: 'douyin', label: '抖音', hint: '贴作品链接、视频 ID 或分享短链；填主页链接就顺带取粉丝总数，公开页没有播放量'},
   {id: 'xiaohongshu', label: '小红书', hint: '贴带 xsec_token 的完整笔记链接（https://www.xiaohongshu.com/explore/…?xsec_token=…）；先点「登录小红书」扫码，公开页没有播放量'},
+  {id: 'youtube', label: 'YouTube', hint: '贴视频链接或 11 位视频 ID；填频道链接、@handle 或频道 ID 可顺带取粉丝与最新作品，需要 YouTube API Key'},
 ] as const
+
+const YOUTUBE_KEY_STORAGE = 'ruok.youtube.apiKey'
 
 type Rejection = {line: string | number; error: string}
 type ImportedRows = {inserted: number; updated: number; rejected: Rejection[]; warnings: string[]}
@@ -71,7 +74,8 @@ export default function AnalyticsPage() {
   const [warnings, setWarnings] = useState<string[]>([])
   const [followers, setFollowers] = useState<FollowerPoint[]>([])
   const [followerDraft, setFollowerDraft] = useState<{day: string; platform: string; total: string}>({day: new Date().toISOString().slice(0, 10), platform: PLATFORMS[0], total: ''})
-  const [collectDraft, setCollectDraft] = useState<{platform: 'bilibili' | 'x' | 'douyin' | 'xiaohongshu'; targets: string; uid: string}>({platform: 'bilibili', targets: '', uid: ''})
+  const [collectDraft, setCollectDraft] = useState<{platform: 'bilibili' | 'x' | 'douyin' | 'xiaohongshu' | 'youtube'; targets: string; uid: string}>({platform: 'bilibili', targets: '', uid: ''})
+  const [youtubeKey, setYoutubeKey] = useState(() => { try { return localStorage.getItem(YOUTUBE_KEY_STORAGE) ?? '' } catch { return '' } })
   const [collecting, setCollecting] = useState(false)
   const [collectNote, setCollectNote] = useState('')
   const [xhsLoggingIn, setXhsLoggingIn] = useState(false)
@@ -319,13 +323,30 @@ export default function AnalyticsPage() {
    */
   const submitCollect = async () => {
     if (collecting) return
-    if (!collectDraft.targets.trim() && !((collectDraft.platform === 'bilibili' || collectDraft.platform === 'douyin') && collectDraft.uid.trim())) {
-      return flash(collectDraft.platform === 'douyin' ? '先贴抖音作品链接或视频 ID，或者填一个抖音主页链接' : collectDraft.platform === 'xiaohongshu' ? '先贴带 xsec_token 的小红书完整笔记链接' : '先贴作品链接或 BV 号，或者填一个 B 站账号 UID')
+    const uidPlatform = collectDraft.platform === 'bilibili' || collectDraft.platform === 'douyin' || collectDraft.platform === 'youtube'
+    if (!collectDraft.targets.trim() && !(uidPlatform && collectDraft.uid.trim())) {
+      return flash(
+        collectDraft.platform === 'douyin'
+          ? '先贴抖音作品链接或视频 ID，或者填一个抖音主页链接'
+          : collectDraft.platform === 'xiaohongshu'
+            ? '先贴带 xsec_token 的小红书完整笔记链接'
+            : collectDraft.platform === 'youtube'
+              ? '先贴 YouTube 视频链接或 ID，或者填一个频道链接、@handle 或频道 ID'
+              : '先贴作品链接或 BV 号，或者填一个 B 站账号 UID',
+      )
     }
     setCollecting(true)
     setCollectNote('')
     try {
-      const result = await collectFromPlatform({platform: collectDraft.platform, targets: collectDraft.targets, uid: collectDraft.uid})
+      if (collectDraft.platform === 'youtube' && youtubeKey.trim()) {
+        try { localStorage.setItem(YOUTUBE_KEY_STORAGE, youtubeKey.trim()) } catch { /* 存不了就只用于这一次 */ }
+      }
+      const result = await collectFromPlatform({
+        platform: collectDraft.platform,
+        targets: collectDraft.targets,
+        uid: collectDraft.uid,
+        ...(collectDraft.platform === 'youtube' && youtubeKey.trim() ? {apiKey: youtubeKey.trim()} : {}),
+      })
       await Promise.all([loadRemoteWorks(), loadFollowers()])
       const follower = result.followers
         ? `；账号粉丝 ${compact(result.followers.total)}${result.followers.gain === null ? '（还没有上一次可比）' : `（较上次 +${result.followers.gain}）`}`
@@ -437,20 +458,20 @@ export default function AnalyticsPage() {
       )}
 
       <section className="an-panel an-collect">
-        <div className="an-panel__head"><h2>平台采集</h2><span className="an-hint">只读平台公开数据，不存账号密码；B 站按天算增量，X 只有赞与回复，抖音用本机浏览器渲染页面，小红书需扫码登录后读已渲染笔记页；后两者都没有播放量</span></div>
+        <div className="an-panel__head"><h2>平台采集</h2><span className="an-hint">只读平台公开数据，不存账号密码；B 站、YouTube 按天算增量，X 只有赞与回复，抖音用本机浏览器渲染页面，小红书需扫码登录后读已渲染笔记页；后两者都没有播放量</span></div>
         <div className="an-fields">
           <label className="an-field"><span>平台</span>
             <select
               value={collectDraft.platform}
-              onChange={event => setCollectDraft({...collectDraft, platform: event.target.value === 'x' ? 'x' : event.target.value === 'douyin' ? 'douyin' : event.target.value === 'xiaohongshu' ? 'xiaohongshu' : 'bilibili'})}
+              onChange={event => setCollectDraft({...collectDraft, platform: event.target.value as typeof collectDraft.platform})}
             >
               {COLLECT_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
           </label>
-          <label className="an-field"><span>{collectDraft.platform === 'douyin' ? '主页链接或 sec_uid（可选）' : '账号 UID（B 站可选）'}</span>
+          <label className="an-field"><span>{collectDraft.platform === 'douyin' ? '主页链接或 sec_uid（可选）' : collectDraft.platform === 'youtube' ? '频道链接 / @handle / 频道 ID（可选）' : '账号 UID（B 站可选）'}</span>
             <input
               type="text"
-              placeholder={collectDraft.platform === 'douyin' ? 'https://www.douyin.com/user/...' : '546195 或空间链接'}
+              placeholder={collectDraft.platform === 'douyin' ? 'https://www.douyin.com/user/...' : collectDraft.platform === 'youtube' ? 'https://www.youtube.com/@handle' : '546195 或空间链接'}
               value={collectDraft.uid}
               disabled={collectDraft.platform === 'x' || collectDraft.platform === 'xiaohongshu'}
               onChange={event => setCollectDraft({...collectDraft, uid: event.target.value})}
@@ -465,6 +486,16 @@ export default function AnalyticsPage() {
             onChange={event => setCollectDraft({...collectDraft, targets: event.target.value})}
           />
         </label>
+        {collectDraft.platform === 'youtube' && (
+          <label className="an-field"><span>YouTube API Key</span>
+            <input
+              type="password"
+              placeholder="留空则读环境变量 RUOK_YOUTUBE_API_KEY"
+              value={youtubeKey}
+              onChange={event => setYoutubeKey(event.target.value)}
+            />
+          </label>
+        )}
         <div className="an-form__actions">
           {collectDraft.platform === 'xiaohongshu' && (
             <button type="button" className="an-btn" disabled={xhsLoggingIn || collecting} onClick={() => { void submitXhsLogin() }}>

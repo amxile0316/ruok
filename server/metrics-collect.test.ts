@@ -21,10 +21,12 @@ import {
 } from './metrics/collectors/douyin.ts';
 import {
   extractXhsNote,
+  leftLoginPage,
   parseXhsCount,
   parseXhsRefs,
   type XhsRunner,
 } from './metrics/collectors/xhs.ts';
+import { parseYouTubeChannelRef, parseYouTubeVideoRefs } from './metrics/collectors/youtube.ts';
 import { metricsDatabase } from './metrics/db.ts';
 import type { HttpText } from './metrics/collectors/http.ts';
 import { dechunk, parseHttpResponse, parseProxyValue } from './metrics/collectors/proxy.ts';
@@ -463,6 +465,14 @@ test('小红书单篇：读已渲染笔记页取互动数，播放留空，缺 t
   }
 });
 
+test('小红书登录判定：登录页本身有 web_session，必须离开 /login 才算登录成功', () => {
+  assert.equal(leftLoginPage('https://www.xiaohongshu.com/login?redirectPath=http%3A%2F%2Fwww.xiaohongshu.com%2Fexplore'), false);
+  assert.equal(leftLoginPage('https://www.xiaohongshu.com/explore'), true);
+  assert.equal(leftLoginPage('https://www.xiaohongshu.com/'), true);
+  assert.equal(leftLoginPage('https://www.rednote.com/explore'), false);
+  assert.equal(leftLoginPage('about:blank'), false);
+});
+
 test('小红书没有链接或一条都没采到都要报错并留痕', async () => {
   const f = fixture();
   try {
@@ -530,6 +540,131 @@ test('X 单帖：只记赞与回复，播放留空并说明原因', async () => 
     assert.equal(board.topWorks[0].interaction, 324, '排行用平台累计互动');
     assert.ok(!JSON.stringify(board).includes('NaN'));
   } finally {
+    f.done();
+  }
+});
+
+test('YouTube 链接：视频 ID 与频道引用都认，普通单词不误判', () => {
+  assert.deepEqual(
+    parseYouTubeVideoRefs(
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ https://youtu.be/dQw4w9WgXcQ\nhttps://www.youtube.com/shorts/abcdefghijk 和 dQw4w9WgXcQ',
+    ),
+    ['dQw4w9WgXcQ', 'abcdefghijk'],
+  );
+  assert.deepEqual(parseYouTubeVideoRefs('hello world 没有视频'), []);
+  assert.deepEqual(parseYouTubeChannelRef('https://www.youtube.com/@SomeChannel/videos'), { kind: 'handle', value: 'SomeChannel' });
+  assert.deepEqual(parseYouTubeChannelRef('@SomeChannel'), { kind: 'handle', value: 'SomeChannel' });
+  assert.deepEqual(parseYouTubeChannelRef('https://www.youtube.com/channel/UC1234567890123456789012'), {
+    kind: 'id',
+    value: 'UC1234567890123456789012',
+  });
+  assert.deepEqual(parseYouTubeChannelRef('https://www.youtube.com/user/oldname'), { kind: 'username', value: 'oldname' });
+  assert.equal(parseYouTubeChannelRef('随便什么'), null);
+});
+
+test('YouTube 采集：视频取播放/点赞/评论，频道顺带粉丝与最新作品，第二天算增量', async () => {
+  const f = fixture();
+  const savedKey = process.env.RUOK_YOUTUBE_API_KEY;
+  const savedLegacy = process.env.YOUTUBE_API_KEY;
+  delete process.env.RUOK_YOUTUBE_API_KEY;
+  delete process.env.YOUTUBE_API_KEY;
+  try {
+    let views = 1000;
+    let likes = 50;
+    let comments = 5;
+    const { http, calls } = stubHttp(url => {
+      if (url.includes('/youtube/v3/channels')) {
+        return {
+          body: {
+            items: [
+              {
+                id: 'UC1234567890123456789012',
+                snippet: { title: '测试频道' },
+                statistics: { subscriberCount: '12345', viewCount: '999999', videoCount: '88' },
+                contentDetails: { relatedPlaylists: { uploads: 'UU1234567890123456789012' } },
+              },
+            ],
+          },
+        };
+      }
+      if (url.includes('/youtube/v3/playlistItems')) {
+        return { body: { items: [{ contentDetails: { videoId: 'dQw4w9WgXcQ' } }] } };
+      }
+      if (url.includes('/youtube/v3/videos')) {
+        return {
+          body: {
+            items: [
+              {
+                id: 'dQw4w9WgXcQ',
+                snippet: { title: '测试视频', publishedAt: '2026-12-01T00:00:00Z', channelId: 'UC1234567890123456789012', channelTitle: '测试频道' },
+                statistics: { viewCount: String(views), likeCount: String(likes), commentCount: String(comments) },
+              },
+            ],
+          },
+        };
+      }
+      return undefined;
+    });
+    const first = await collectMetrics({
+      platform: 'youtube',
+      targets: 'https://youtu.be/dQw4w9WgXcQ',
+      uid: 'https://www.youtube.com/@TestChannel',
+      today: '2026-12-16',
+      http,
+      apiKey: 'TEST_KEY',
+    });
+    assert.equal(first.works[0].platformWorkId, 'dQw4w9WgXcQ');
+    assert.equal(first.works[0].viewsTotal, 1000);
+    assert.equal(first.works[0].views, null, '首次采集只记累计，不算增量');
+    assert.equal(first.followers?.total, 12345);
+    assert.ok(calls.every(url => url.includes('key=TEST_KEY')));
+
+    views = 1120;
+    likes = 60;
+    comments = 7;
+    const second = await collectMetrics({ platform: 'youtube', targets: 'dQw4w9WgXcQ', today: '2026-12-17', http, apiKey: 'TEST_KEY' });
+    assert.equal(second.works[0].views, 120, '第二天播放增量 120');
+    const board = buildBoard({ days: 2, today: '2026-12-17' });
+    assert.equal(board.trend[1].views, 120);
+    assert.equal(board.topWorks[0].views, 1120, '排行用累计播放');
+    assert.equal(board.topWorks[0].platformName, 'YouTube');
+  } finally {
+    if (savedKey === undefined) delete process.env.RUOK_YOUTUBE_API_KEY;
+    else process.env.RUOK_YOUTUBE_API_KEY = savedKey;
+    if (savedLegacy === undefined) delete process.env.YOUTUBE_API_KEY;
+    else process.env.YOUTUBE_API_KEY = savedLegacy;
+    f.done();
+  }
+});
+
+test('YouTube 没有 API Key 或 Key 无效：明确中文提示并记 error，错误里不泄露 Key', async () => {
+  const f = fixture();
+  const savedKey = process.env.RUOK_YOUTUBE_API_KEY;
+  const savedLegacy = process.env.YOUTUBE_API_KEY;
+  delete process.env.RUOK_YOUTUBE_API_KEY;
+  delete process.env.YOUTUBE_API_KEY;
+  try {
+    await assert.rejects(
+      () => collectMetrics({ platform: 'youtube', targets: 'dQw4w9WgXcQ', today: '2026-12-17' }),
+      /还没有配置 YouTube API Key/,
+    );
+    const runs = recentCollectRuns();
+    assert.equal(runs[0].status, 'error');
+    assert.equal(runs[0].platformName, 'YouTube');
+
+    const { http } = stubHttp(() => ({
+      status: 400,
+      body: { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', errors: [{ reason: 'keyInvalid' }] } },
+    }));
+    await assert.rejects(
+      () => collectMetrics({ platform: 'youtube', targets: 'dQw4w9WgXcQ', today: '2026-12-17', http, apiKey: 'SECRET_KEY_123' }),
+      error => /YouTube API Key 无效/.test(String(error)) && !String(error).includes('SECRET_KEY_123'),
+    );
+  } finally {
+    if (savedKey === undefined) delete process.env.RUOK_YOUTUBE_API_KEY;
+    else process.env.RUOK_YOUTUBE_API_KEY = savedKey;
+    if (savedLegacy === undefined) delete process.env.YOUTUBE_API_KEY;
+    else process.env.YOUTUBE_API_KEY = savedLegacy;
     f.done();
   }
 });

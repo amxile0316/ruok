@@ -172,9 +172,9 @@ export async function loginXiaohongshu(fetchImpl: FetchLike = fetch): Promise<{o
   return {ok: Boolean(data.result.ok), message: String(data.result.message ?? '')}
 }
 
-/** 触发一次公开数据采集；平台支持 B 站、X、抖音与小红书，其余服务端会回中文错误。 */
+/** 触发一次公开数据采集；平台支持 B 站、X、抖音、小红书与 YouTube，其余服务端会回中文错误。 */
 export async function collectFromPlatform(
-  input: {platform: string; targets?: string; uid?: string; limit?: number},
+  input: {platform: string; targets?: string; uid?: string; limit?: number; apiKey?: string},
   fetchImpl: FetchLike = fetch,
 ): Promise<CollectResult> {
   const response = await fetchImpl('/api/metrics/collect', {

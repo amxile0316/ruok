@@ -29,6 +29,14 @@ import {
   type DouyinRunner,
 } from './collectors/douyin.ts';
 import { parseXhsRefs, runXhsBrowser, type XhsRunner } from './collectors/xhs.ts';
+import {
+  parseYouTubeChannelRef,
+  parseYouTubeVideoRefs,
+  youtubeApiKey,
+  youtubeChannel,
+  youtubeChannelUploads,
+  youtubeWorkStats,
+} from './collectors/youtube.ts';
 import { previousFollowerTotal, writeFollower } from './followers.ts';
 
 export const COUNTERS = ['views', 'likes', 'comments', 'saves', 'shares'] as const;
@@ -77,6 +85,8 @@ export type CollectInput = {
   douyin?: DouyinRunner;
   /** 小红书走已登录的持久化浏览器会话，测试同样注入假实现。 */
   xiaohongshu?: XhsRunner;
+  /** YouTube 官方 Data API 的 API Key；不传就读环境变量 RUOK_YOUTUBE_API_KEY / YOUTUBE_API_KEY。 */
+  apiKey?: unknown;
 };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -373,6 +383,84 @@ async function collectXiaohongshu(input: {
   return { drafts, followers: null, warnings: input.warnings };
 }
 
+const MAX_YOUTUBE = 10;
+
+/**
+ * YouTube：官方 Data API v3，需要 API Key（界面传入或环境变量）。
+ * 视频给播放/点赞/评论；频道给粉丝数，并可顺带取上传播放列表里的最新作品。
+ */
+async function collectYouTube(input: {
+  targets: string;
+  uidRaw: string;
+  limit: number;
+  day: string;
+  warnings: string[];
+  http: HttpText;
+  apiKey: unknown;
+}): Promise<Bucket> {
+  const key = youtubeApiKey(input.apiKey);
+  const all = parseYouTubeVideoRefs(input.targets);
+  const refs = all.slice(0, MAX_YOUTUBE);
+  if (all.length > MAX_YOUTUBE) input.warnings.push(`一次最多采 ${MAX_YOUTUBE} 条 YouTube 视频，只取前 ${MAX_YOUTUBE} 条`);
+  if (input.targets.trim() && !all.length && !parseYouTubeChannelRef(input.uidRaw)) {
+    input.warnings.push('没从输入里认出 YouTube 视频链接或 11 位视频 ID');
+  }
+  const channelRef = parseYouTubeChannelRef(input.uidRaw);
+  if (input.uidRaw && !channelRef) input.warnings.push(`账号「${input.uidRaw}」不像 YouTube 频道链接、@handle 或频道 ID，已忽略`);
+  if (!refs.length && !channelRef) throw Error('没有可采集的 YouTube 内容：贴视频链接或 11 位视频 ID，或者填频道链接、@handle 或频道 ID');
+
+  let channel = null as Awaited<ReturnType<typeof youtubeChannel>> | null;
+  if (channelRef) {
+    try {
+      channel = await youtubeChannel(channelRef, key, input.http);
+    } catch (error) {
+      input.warnings.push(`频道没取到：${messageOf(error)}`);
+    }
+  }
+  if (channel) {
+    try {
+      const uploads = await youtubeChannelUploads(channel, key, input.limit, input.http);
+      for (const id of uploads) if (!refs.includes(id) && refs.length < MAX_YOUTUBE) refs.push(id);
+    } catch (error) {
+      input.warnings.push(`频道作品列表没取到：${messageOf(error)}`);
+    }
+  }
+
+  const { works, warnings } = refs.length
+    ? await youtubeWorkStats(refs, key, input.http)
+    : { works: [], warnings: [] as string[] };
+  input.warnings.push(...warnings);
+  const drafts: SnapshotDraft[] = works.map(work => ({
+    platform: 'youtube' as PlatformId,
+    day: input.day,
+    platformWorkId: work.videoId,
+    title: work.title,
+    totals: {
+      views: work.viewsTotal,
+      likes: work.likesTotal,
+      comments: work.commentsTotal,
+      saves: work.savesTotal,
+      shares: work.sharesTotal,
+    },
+    extra: {
+      title: work.title,
+      publishedAt: work.publishedAt,
+      channelId: work.channelId,
+      channelTitle: work.channelTitle,
+      savesNote: 'YouTube 官方接口不返回收藏与转发',
+      collectedBy: 'youtube-data-api',
+    },
+    warnings: input.warnings,
+  }));
+  const followers = channel && typeof channel.subscriberTotal === 'number' ? { total: channel.subscriberTotal } : null;
+  if (channel && channel.subscriberTotal === null) input.warnings.push('频道隐藏了粉丝数，这次不写粉丝');
+  if (!drafts.length) {
+    if (followers) return { drafts, followers, warnings: input.warnings };
+    throw Error(`YouTube 一条都没采到：${input.warnings[0] ?? '接口没有返回数据'}`);
+  }
+  return { drafts, followers, warnings: input.warnings };
+}
+
 const limitOf = (raw: unknown) => {
   const value = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw.trim()) : NaN;
   if (!Number.isFinite(value)) return 10;
@@ -381,11 +469,11 @@ const limitOf = (raw: unknown) => {
 
 const targetsOf = (raw: unknown) => (typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.map(String).join('\n') : '');
 
-/** 采集入口：platform 认 bilibili、x、douyin、xiaohongshu，其余平台明确报「还没有采集器」。 */
+/** 采集入口：platform 认 bilibili、x、douyin、xiaohongshu、youtube，其余平台明确报「还没有采集器」。 */
 export async function collectMetrics(input: CollectInput = {}): Promise<CollectResult> {
   const platform = normalizePlatform(input.platform);
-  if (platform !== 'bilibili' && platform !== 'x' && platform !== 'douyin' && platform !== 'xiaohongshu') {
-    throw Error(`${PLATFORM_NAMES[platform]} 还没有公开数据采集器，目前只支持 ${PLATFORM_NAMES.bilibili}、${PLATFORM_NAMES.x}、${PLATFORM_NAMES.douyin} 与 ${PLATFORM_NAMES.xiaohongshu}`);
+  if (platform !== 'bilibili' && platform !== 'x' && platform !== 'douyin' && platform !== 'xiaohongshu' && platform !== 'youtube') {
+    throw Error(`${PLATFORM_NAMES[platform]} 还没有公开数据采集器，目前只支持 ${PLATFORM_NAMES.bilibili}、${PLATFORM_NAMES.x}、${PLATFORM_NAMES.douyin}、${PLATFORM_NAMES.xiaohongshu} 与 ${PLATFORM_NAMES.youtube}`);
   }
   const day = typeof input.today === 'string' && DAY.test(input.today) ? input.today : todayLocal();
   const http = input.http ?? remoteText;
@@ -409,7 +497,9 @@ export async function collectMetrics(input: CollectInput = {}): Promise<CollectR
           ? await collectDouyin({ targets, secUid, uidRaw, day, warnings, run: input.douyin ?? runDouyinBrowser })
           : platform === 'xiaohongshu'
             ? await collectXiaohongshu({ targets, day, warnings, run: input.xiaohongshu ?? runXhsBrowser })
-            : await collectX({ targets, day, http, warnings });
+            : platform === 'youtube'
+              ? await collectYouTube({ targets, uidRaw, limit, day, warnings, http, apiKey: input.apiKey })
+              : await collectX({ targets, day, http, warnings });
     const rows: MetricRow[] = [];
     const works: CollectedWork[] = [];
     for (const draft of bucket.drafts) {
