@@ -12,10 +12,11 @@ const pct = (value: number) => `${(value * 100).toFixed(1)}%`
 const compact = (value: number) => (value >= 10000 ? `${(value / 10000).toFixed(1)} 万` : String(value))
 const sourceLabel = (source: Work['metricsSource']) => source === 'csv' ? 'CSV 导入' : source === 'api' ? '平台回采' : '手动录入'
 
-/** 采集器目前只覆盖两个平台；其余平台公开数据要么拿不到，要么风险高，不做。 */
+/** 采集器目前覆盖三个平台；抖音靠本机浏览器渲染公开页面取数，不登录。 */
 const COLLECT_PLATFORMS = [
   {id: 'bilibili', label: 'B 站', hint: '贴作品链接或 BV 号；填 UID 就顺带采最近作品与粉丝'},
   {id: 'x', label: 'X', hint: '贴帖子链接；X 只公开赞与回复，没有播放量'},
+  {id: 'douyin', label: '抖音', hint: '贴作品链接、视频 ID 或分享短链；填主页链接就顺带取粉丝总数，公开页没有播放量'},
 ] as const
 
 type Rejection = {line: string | number; error: string}
@@ -69,7 +70,7 @@ export default function AnalyticsPage() {
   const [warnings, setWarnings] = useState<string[]>([])
   const [followers, setFollowers] = useState<FollowerPoint[]>([])
   const [followerDraft, setFollowerDraft] = useState<{day: string; platform: string; total: string}>({day: new Date().toISOString().slice(0, 10), platform: PLATFORMS[0], total: ''})
-  const [collectDraft, setCollectDraft] = useState<{platform: 'bilibili' | 'x'; targets: string; uid: string}>({platform: 'bilibili', targets: '', uid: ''})
+  const [collectDraft, setCollectDraft] = useState<{platform: 'bilibili' | 'x' | 'douyin'; targets: string; uid: string}>({platform: 'bilibili', targets: '', uid: ''})
   const [collecting, setCollecting] = useState(false)
   const [collectNote, setCollectNote] = useState('')
   const [selected, setSelected] = useState('')
@@ -315,8 +316,8 @@ export default function AnalyticsPage() {
    */
   const submitCollect = async () => {
     if (collecting) return
-    if (!collectDraft.targets.trim() && !(collectDraft.platform === 'bilibili' && collectDraft.uid.trim())) {
-      return flash('先贴作品链接或 BV 号，或者填一个 B 站账号 UID')
+    if (!collectDraft.targets.trim() && !((collectDraft.platform === 'bilibili' || collectDraft.platform === 'douyin') && collectDraft.uid.trim())) {
+      return flash(collectDraft.platform === 'douyin' ? '先贴抖音作品链接或视频 ID，或者填一个抖音主页链接' : '先贴作品链接或 BV 号，或者填一个 B 站账号 UID')
     }
     setCollecting(true)
     setCollectNote('')
@@ -416,22 +417,22 @@ export default function AnalyticsPage() {
       )}
 
       <section className="an-panel an-collect">
-        <div className="an-panel__head"><h2>平台采集</h2><span className="an-hint">只读平台公开数据，不登录也不存账号；B 站记累计播放并按天算增量，X 只有赞与回复</span></div>
+        <div className="an-panel__head"><h2>平台采集</h2><span className="an-hint">只读平台公开数据，不登录也不存账号；B 站记累计播放并按天算增量，X 只有赞与回复，抖音用本机浏览器渲染页面且没有播放量</span></div>
         <div className="an-fields">
           <label className="an-field"><span>平台</span>
             <select
               value={collectDraft.platform}
-              onChange={event => setCollectDraft({...collectDraft, platform: event.target.value === 'x' ? 'x' : 'bilibili'})}
+              onChange={event => setCollectDraft({...collectDraft, platform: event.target.value === 'x' ? 'x' : event.target.value === 'douyin' ? 'douyin' : 'bilibili'})}
             >
               {COLLECT_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
           </label>
-          <label className="an-field"><span>账号 UID（B 站可选）</span>
+          <label className="an-field"><span>{collectDraft.platform === 'douyin' ? '主页链接或 sec_uid（可选）' : '账号 UID（B 站可选）'}</span>
             <input
               type="text"
-              placeholder="546195 或空间链接"
+              placeholder={collectDraft.platform === 'douyin' ? 'https://www.douyin.com/user/...' : '546195 或空间链接'}
               value={collectDraft.uid}
-              disabled={collectDraft.platform !== 'bilibili'}
+              disabled={collectDraft.platform === 'x'}
               onChange={event => setCollectDraft({...collectDraft, uid: event.target.value})}
             />
           </label>

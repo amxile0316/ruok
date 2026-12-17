@@ -12,6 +12,14 @@ import {
   signWbi,
 } from './metrics/collectors/bilibili.ts';
 import { parseXRefs } from './metrics/collectors/x.ts';
+import {
+  parseDouyinRefs,
+  parseDouyinSecUid,
+  type DouyinBatchInput,
+  type DouyinRunner,
+  type DouyinWorkStat,
+} from './metrics/collectors/douyin.ts';
+import { metricsDatabase } from './metrics/db.ts';
 import type { HttpText } from './metrics/collectors/http.ts';
 import { dechunk, parseHttpResponse, parseProxyValue } from './metrics/collectors/proxy.ts';
 import { buildBoard } from './metrics-board.ts';
@@ -213,6 +221,132 @@ test('账号 UID：签名拉最近作品、粉丝按天算涨粉，运行记录�
     const board = buildBoard({ days: 2, today: '2026-12-13' });
     assert.equal(board.cards.follows.value, 20);
     assert.equal(board.trend[1].follows, 20);
+  } finally {
+    f.done();
+  }
+});
+
+test('抖音作品号：完整链接、分享页、裸 ID 与短链都认，重复只留一个', () => {
+  const refs = parseDouyinRefs(
+    'https://www.douyin.com/video/7693171939753331987?previous_page=app_code_link\nhttps://www.iesdouyin.com/share/video/7309707853126716706/\n7693171939753331987\nhttps://v.douyin.com/1sqTQNfAytl/ 复制此链接',
+  );
+  assert.deepEqual(refs, [
+    { kind: 'id', id: '7693171939753331987' },
+    { kind: 'id', id: '7309707853126716706' },
+    { kind: 'url', url: 'https://v.douyin.com/1sqTQNfAytl/' },
+  ]);
+  assert.deepEqual(parseDouyinRefs('没有作品号，只有 2026-12-17 和手机号 13800138000'), []);
+  assert.equal(parseDouyinSecUid(`https://www.douyin.com/user/${SEC_UID}`), SEC_UID);
+  assert.equal(parseDouyinSecUid(`MS4wLjABAAAA${'x'.repeat(24)}`), `MS4wLjABAAAA${'x'.repeat(24)}`);
+  assert.equal(parseDouyinSecUid('https://www.douyin.com/video/7693171939753331987'), null);
+});
+
+const SEC_UID = 'MS4wLjABAAAAGJvr-YIysX8sVg_TGdhKdmNHa-nYtUJSxo6ZATvm-tKSoHAKo-Rm5Bq8q0K-FAUh';
+
+const douyinStat = (id: string, likes: number): DouyinWorkStat => ({
+  awemeId: id,
+  title: `抖音作品 ${id}`,
+  publishedAt: '2026-12-10T00:00:00.000Z',
+  authorName: '测试作者',
+  authorSecUid: 'MS4wLjABAAAAauthor',
+  authorFollowerTotal: 29923,
+  likesTotal: likes,
+  commentsTotal: 1,
+  savesTotal: 1,
+  sharesTotal: 1,
+  viewsTotal: null,
+});
+
+test('抖音单作品：取互动数、播放留空，主页粉丝按天算涨粉，坏的一条只记警告', async () => {
+  const f = fixture();
+  try {
+    let likes = 224;
+    const calls: DouyinBatchInput[] = [];
+    const douyin: DouyinRunner = async input => {
+      calls.push(input);
+      return {
+        works: input.refs.map(ref =>
+          ref.kind === 'id' && ref.id === '7693171939753331987'
+            ? { ref, stat: douyinStat(ref.id, likes) }
+            : { ref, error: '抖音页面没有返回作品数据' },
+        ),
+        followers: input.secUid ? { total: 29923 } : null,
+      };
+    };
+    writeFollower({ day: '2026-12-12', platform: 'douyin', total: 29000, gain: null, loss: null, source: 'api' });
+
+    const first = await collectMetrics({
+      platform: 'douyin',
+      targets: 'https://www.douyin.com/video/7693171939753331987\nhttps://www.douyin.com/video/7309707853126716706',
+      uid: `https://www.douyin.com/user/${SEC_UID}`,
+      today: '2026-12-13',
+      douyin,
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].secUid, SEC_UID);
+    assert.equal(first.works.length, 1);
+    assert.equal(first.works[0].platformWorkId, '7693171939753331987');
+    assert.equal(first.works[0].views, null, '抖音公开页没有播放量，必须留空');
+    assert.equal(first.works[0].viewsTotal, null);
+    assert.match(first.works[0].note, /不公开播放量/);
+    assert.match(first.warnings.join('|'), /7309707853126716706 没采到/);
+    assert.equal(first.followers?.total, 29923);
+    assert.equal(first.followers?.gain, 923);
+
+    likes = 260;
+    await collectMetrics({
+      platform: 'douyin',
+      targets: '7693171939753331987',
+      today: '2026-12-14',
+      douyin,
+    });
+    const row = metricsDatabase()
+      .prepare(`SELECT likes, extra_json FROM metric_snapshots WHERE platform='douyin' AND platform_work_id=? AND day='2026-12-14'`)
+      .get('7693171939753331987') as { likes: number; extra_json: string };
+    assert.equal(row.likes, 36, '第二天点赞增量 = 260 - 224');
+    const extra = JSON.parse(row.extra_json) as Record<string, unknown>;
+    assert.equal(extra.authorName, '测试作者');
+    assert.equal(extra.authorFollowerTotal, 29923);
+    assert.equal(extra.likesTotal, 260);
+    assert.equal(extra.viewsTotal, null);
+
+    const board = buildBoard({ days: 2, today: '2026-12-14' });
+    assert.equal(board.trend[1].interaction, 36);
+    assert.equal(board.topWorks[0].views, null);
+    assert.equal(board.topWorks[0].interaction, 263, '排行用平台累计互动：260+1+1+1');
+    assert.equal(board.cards.engagementRate.value, null, '没有播放就不给互动率');
+    assert.ok(!JSON.stringify(board).includes('NaN'));
+
+    // 只填主页链接也能单独取粉丝总数
+    const followersOnly = await collectMetrics({
+      platform: 'douyin',
+      targets: '',
+      uid: SEC_UID,
+      today: '2026-12-14',
+      douyin,
+    });
+    assert.equal(followersOnly.works.length, 0);
+    assert.equal(followersOnly.followers?.total, 29923);
+  } finally {
+    f.done();
+  }
+});
+
+test('抖音一条都没采到要报错，运行记录标成 error', async () => {
+  const f = fixture();
+  try {
+    const douyin: DouyinRunner = async input => ({
+      works: input.refs.map(ref => ({ ref, error: '抖音页面要求安全验证' })),
+      followers: null,
+    });
+    await assert.rejects(
+      () => collectMetrics({ platform: 'douyin', targets: '7693171939753331987', today: '2026-12-13', douyin }),
+      /抖音一条都没采到/,
+    );
+    const runs = recentCollectRuns();
+    assert.equal(runs[0].status, 'error');
+    assert.equal(runs[0].platformName, '抖音');
+    assert.match(runs[0].error ?? '', /抖音一条都没采到/);
   } finally {
     f.done();
   }

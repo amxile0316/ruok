@@ -22,6 +22,12 @@ import {
   parseBilibiliRefs,
 } from './collectors/bilibili.ts';
 import { parseXRefs, xTweetStat } from './collectors/x.ts';
+import {
+  parseDouyinRefs,
+  parseDouyinSecUid,
+  runDouyinBrowser,
+  type DouyinRunner,
+} from './collectors/douyin.ts';
 import { previousFollowerTotal, writeFollower } from './followers.ts';
 
 export const COUNTERS = ['views', 'likes', 'comments', 'saves', 'shares'] as const;
@@ -66,6 +72,8 @@ export type CollectInput = {
   limit?: unknown;
   today?: string;
   http?: HttpText;
+  /** 抖音走浏览器渲染，测试注入假实现；不传就起子进程。 */
+  douyin?: DouyinRunner;
 };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -241,6 +249,73 @@ async function collectX(input: { targets: string; day: string; http: HttpText; w
   return { drafts, followers: null, warnings: input.warnings };
 }
 
+const MAX_DOUYIN = 10;
+
+/**
+ * 抖音：只读单条作品与主页粉丝，靠浏览器渲染页面截获公开接口响应。
+ * 公开页不返回播放量，views 留 null，由 buildSnapshotRow 写「平台不公开播放量」。
+ */
+async function collectDouyin(input: {
+  targets: string;
+  secUid: string | null;
+  uidRaw: string;
+  day: string;
+  warnings: string[];
+  run: DouyinRunner;
+}): Promise<Bucket> {
+  const all = parseDouyinRefs(input.targets);
+  const refs = all.slice(0, MAX_DOUYIN);
+  if (all.length > MAX_DOUYIN) input.warnings.push(`一次最多采 ${MAX_DOUYIN} 条抖音作品，只取前 ${MAX_DOUYIN} 条`);
+  if (input.targets.trim() && !all.length) input.warnings.push('没从输入里认出抖音作品链接或视频 ID');
+  if (input.uidRaw && !input.secUid) input.warnings.push(`账号「${input.uidRaw}」不像抖音主页链接或 sec_uid，已忽略`);
+  if (!refs.length && !input.secUid) throw Error('没有可采集的抖音作品：贴作品链接、视频 ID 或主页链接（sec_uid）');
+
+  const batch = await input.run({ refs, secUid: input.secUid });
+  const drafts: SnapshotDraft[] = [];
+  for (const item of batch.works) {
+    const label = item.ref.kind === 'id' ? item.ref.id : item.ref.url;
+    if (!item.stat) {
+      input.warnings.push(`${label} 没采到：${item.error ?? '页面没有返回作品数据'}`);
+      continue;
+    }
+    const stat = item.stat;
+    const title = stat.title || `抖音作品 ${stat.awemeId}`;
+    drafts.push({
+      platform: 'douyin',
+      day: input.day,
+      platformWorkId: stat.awemeId,
+      title,
+      totals: {
+        views: stat.viewsTotal,
+        likes: stat.likesTotal,
+        comments: stat.commentsTotal,
+        saves: stat.savesTotal,
+        shares: stat.sharesTotal,
+      },
+      extra: {
+        title,
+        publishedAt: stat.publishedAt,
+        authorName: stat.authorName,
+        authorSecUid: stat.authorSecUid,
+        authorFollowerTotal: stat.authorFollowerTotal,
+        viewsNote: '抖音公开页面不返回播放量',
+        collectedBy: 'douyin-browser',
+      },
+      warnings: input.warnings,
+    });
+  }
+  let followers: { total: number } | null = null;
+  if (input.secUid) {
+    if (typeof batch.followers?.total === 'number') followers = { total: batch.followers.total };
+    else if (batch.followers?.error) input.warnings.push(`账号粉丝没采到：${batch.followers.error}`);
+  }
+  if (!drafts.length) {
+    if (followers) return { drafts, followers, warnings: input.warnings };
+    throw Error(`抖音一条都没采到：${batch.followers?.error ?? input.warnings[0] ?? '页面没有返回作品数据'}`);
+  }
+  return { drafts, followers, warnings: input.warnings };
+}
+
 const limitOf = (raw: unknown) => {
   const value = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw.trim()) : NaN;
   if (!Number.isFinite(value)) return 10;
@@ -249,16 +324,18 @@ const limitOf = (raw: unknown) => {
 
 const targetsOf = (raw: unknown) => (typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.map(String).join('\n') : '');
 
-/** 采集入口：platform 只认 bilibili 与 x，其余平台明确报「还没有采集器」。 */
+/** 采集入口：platform 认 bilibili、x、douyin，其余平台明确报「还没有采集器」。 */
 export async function collectMetrics(input: CollectInput = {}): Promise<CollectResult> {
   const platform = normalizePlatform(input.platform);
-  if (platform !== 'bilibili' && platform !== 'x') {
-    throw Error(`${PLATFORM_NAMES[platform]} 还没有公开数据采集器，目前只支持 ${PLATFORM_NAMES.bilibili} 与 ${PLATFORM_NAMES.x}`);
+  if (platform !== 'bilibili' && platform !== 'x' && platform !== 'douyin') {
+    throw Error(`${PLATFORM_NAMES[platform]} 还没有公开数据采集器，目前只支持 ${PLATFORM_NAMES.bilibili}、${PLATFORM_NAMES.x} 与 ${PLATFORM_NAMES.douyin}`);
   }
   const day = typeof input.today === 'string' && DAY.test(input.today) ? input.today : todayLocal();
   const http = input.http ?? remoteText;
   const targets = targetsOf(input.targets);
-  const uid = platform === 'bilibili' && typeof input.uid === 'string' && input.uid.trim() ? parseBilibiliMid(input.uid) : null;
+  const uidRaw = typeof input.uid === 'string' ? input.uid.trim() : '';
+  const uid = platform === 'bilibili' && uidRaw ? parseBilibiliMid(uidRaw) : null;
+  const secUid = platform === 'douyin' && uidRaw ? parseDouyinSecUid(uidRaw) : null;
   const limit = limitOf(input.limit);
   const db = metricsDatabase();
   ensureMetricsSchema(db);
@@ -271,7 +348,9 @@ export async function collectMetrics(input: CollectInput = {}): Promise<CollectR
     const bucket =
       platform === 'bilibili'
         ? await collectBilibili({ targets, uid, limit, day, http, warnings })
-        : await collectX({ targets, day, http, warnings });
+        : platform === 'douyin'
+          ? await collectDouyin({ targets, secUid, uidRaw, day, warnings, run: input.douyin ?? runDouyinBrowser })
+          : await collectX({ targets, day, http, warnings });
     const rows: MetricRow[] = [];
     const works: CollectedWork[] = [];
     for (const draft of bucket.drafts) {

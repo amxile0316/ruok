@@ -160,7 +160,7 @@ export type CollectResult = {
   followers: {total: number; gain: number | null} | null
 }
 
-/** 触发一次公开数据采集；平台只支持 B 站与 X，其余服务端会回中文错误。 */
+/** 触发一次公开数据采集；平台支持 B 站、X 与抖音，其余服务端会回中文错误。 */
 export async function collectFromPlatform(
   input: {platform: string; targets?: string; uid?: string; limit?: number},
   fetchImpl: FetchLike = fetch,
