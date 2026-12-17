@@ -28,6 +28,7 @@ import {
   runDouyinBrowser,
   type DouyinRunner,
 } from './collectors/douyin.ts';
+import { parseXhsRefs, runXhsBrowser, type XhsRunner } from './collectors/xhs.ts';
 import { previousFollowerTotal, writeFollower } from './followers.ts';
 
 export const COUNTERS = ['views', 'likes', 'comments', 'saves', 'shares'] as const;
@@ -74,6 +75,8 @@ export type CollectInput = {
   http?: HttpText;
   /** 抖音走浏览器渲染，测试注入假实现；不传就起子进程。 */
   douyin?: DouyinRunner;
+  /** 小红书走已登录的持久化浏览器会话，测试同样注入假实现。 */
+  xiaohongshu?: XhsRunner;
 };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -316,6 +319,60 @@ async function collectDouyin(input: {
   return { drafts, followers, warnings: input.warnings };
 }
 
+const MAX_XHS = 5;
+
+/**
+ * 小红书：只采用户给的单篇笔记（链接必须带 xsec_token），只读已渲染页面。
+ * 需要先在界面点「登录小红书」扫码；公开页没有播放量，views 留 null。
+ */
+async function collectXiaohongshu(input: {
+  targets: string;
+  day: string;
+  warnings: string[];
+  run: XhsRunner;
+}): Promise<Bucket> {
+  const parsed = parseXhsRefs(input.targets);
+  input.warnings.push(...parsed.problems);
+  const refs = parsed.refs.slice(0, MAX_XHS);
+  if (parsed.refs.length > MAX_XHS) input.warnings.push(`一次最多采 ${MAX_XHS} 篇小红书笔记，只取前 ${MAX_XHS} 篇`);
+  if (!refs.length) throw Error(`没有可采集的小红书笔记：${parsed.problems[0] ?? '贴带 xsec_token 的完整笔记链接'}`);
+
+  const batch = await input.run({ refs });
+  const drafts: SnapshotDraft[] = [];
+  for (const item of batch.notes) {
+    if (!item.stat) {
+      input.warnings.push(`笔记 ${item.ref.noteId} 没采到：${item.error ?? '页面没有返回笔记数据'}`);
+      continue;
+    }
+    const stat = item.stat;
+    const title = stat.title || `小红书笔记 ${stat.noteId}`;
+    drafts.push({
+      platform: 'xiaohongshu',
+      day: input.day,
+      platformWorkId: stat.noteId,
+      title,
+      totals: {
+        views: stat.viewsTotal,
+        likes: stat.likesTotal,
+        comments: stat.commentsTotal,
+        saves: stat.savesTotal,
+        shares: stat.sharesTotal,
+      },
+      extra: {
+        title,
+        publishedAt: stat.publishedAt,
+        authorName: stat.authorName,
+        authorId: stat.authorId,
+        viewsNote: '小红书公开页不返回播放量',
+        collectedBy: 'xiaohongshu-browser',
+      },
+      warnings: input.warnings,
+    });
+  }
+  if (!drafts.length) throw Error(`小红书一条都没采到：${input.warnings[0] ?? '页面没有返回笔记数据'}`);
+  return { drafts, followers: null, warnings: input.warnings };
+}
+
 const limitOf = (raw: unknown) => {
   const value = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw.trim()) : NaN;
   if (!Number.isFinite(value)) return 10;
@@ -324,11 +381,11 @@ const limitOf = (raw: unknown) => {
 
 const targetsOf = (raw: unknown) => (typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.map(String).join('\n') : '');
 
-/** 采集入口：platform 认 bilibili、x、douyin，其余平台明确报「还没有采集器」。 */
+/** 采集入口：platform 认 bilibili、x、douyin、xiaohongshu，其余平台明确报「还没有采集器」。 */
 export async function collectMetrics(input: CollectInput = {}): Promise<CollectResult> {
   const platform = normalizePlatform(input.platform);
-  if (platform !== 'bilibili' && platform !== 'x' && platform !== 'douyin') {
-    throw Error(`${PLATFORM_NAMES[platform]} 还没有公开数据采集器，目前只支持 ${PLATFORM_NAMES.bilibili}、${PLATFORM_NAMES.x} 与 ${PLATFORM_NAMES.douyin}`);
+  if (platform !== 'bilibili' && platform !== 'x' && platform !== 'douyin' && platform !== 'xiaohongshu') {
+    throw Error(`${PLATFORM_NAMES[platform]} 还没有公开数据采集器，目前只支持 ${PLATFORM_NAMES.bilibili}、${PLATFORM_NAMES.x}、${PLATFORM_NAMES.douyin} 与 ${PLATFORM_NAMES.xiaohongshu}`);
   }
   const day = typeof input.today === 'string' && DAY.test(input.today) ? input.today : todayLocal();
   const http = input.http ?? remoteText;
@@ -350,7 +407,9 @@ export async function collectMetrics(input: CollectInput = {}): Promise<CollectR
         ? await collectBilibili({ targets, uid, limit, day, http, warnings })
         : platform === 'douyin'
           ? await collectDouyin({ targets, secUid, uidRaw, day, warnings, run: input.douyin ?? runDouyinBrowser })
-          : await collectX({ targets, day, http, warnings });
+          : platform === 'xiaohongshu'
+            ? await collectXiaohongshu({ targets, day, warnings, run: input.xiaohongshu ?? runXhsBrowser })
+            : await collectX({ targets, day, http, warnings });
     const rows: MetricRow[] = [];
     const works: CollectedWork[] = [];
     for (const draft of bucket.drafts) {

@@ -7,10 +7,9 @@
  * - 有些网络只有 IPv6 能到 www.douyin.com（IPv4 超时），这时用 host-resolver-rules 把域名指到 AAAA；
  * - 每个作品新开一页、页间留间隔，失败只影响这一条。
  */
-import dns from 'node:dns/promises';
-import net from 'node:net';
 import { chromium, type Browser, type BrowserContext, type Page, type Response } from 'playwright-core';
 import { chromePath } from '../../general/runtime-tools.ts';
+import { directHostRules } from './browser-net.ts';
 import type { DouyinRef, DouyinWorkStat } from './douyin.ts';
 
 const USER_AGENT =
@@ -35,33 +34,6 @@ type RawDetail = {
 };
 
 const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
-
-function tcpReachable(host: string, port: number, timeoutMs: number): Promise<boolean> {
-  return new Promise(resolve => {
-    const socket = net.connect({ host, port });
-    const done = (ok: boolean) => {
-      socket.removeAllListeners();
-      socket.destroy();
-      resolve(ok);
-    };
-    socket.setTimeout(timeoutMs, () => done(false));
-    socket.once('connect', () => done(true));
-    socket.once('error', () => done(false));
-  });
-}
-
-/** IPv4 连不上而 DNS 有 AAAA 时，让 Chromium 走 IPv6；正常网络不加规则。 */
-async function hostRules(): Promise<string | undefined> {
-  try {
-    const v4 = await dns.resolve4('www.douyin.com');
-    if (v4.length && (await Promise.all(v4.map(ip => tcpReachable(ip, 443, 1500)))).some(Boolean)) return undefined;
-    const v6 = await dns.resolve6('www.douyin.com');
-    if (v6.length) return `MAP www.douyin.com [${v6[0]}]`;
-  } catch {
-    // 解析不出来就按系统 DNS 走，让浏览器自己报错
-  }
-  return undefined;
-}
 
 function toStat(raw: RawDetail): DouyinWorkStat {
   const stat = raw.statistics ?? {};
@@ -146,7 +118,7 @@ function waitForFollowers(page: Page): Promise<number | null> {
 }
 
 export async function openDouyinBrowser(): Promise<DouyinBrowser> {
-  const rule = await hostRules();
+  const rule = await directHostRules(['www.douyin.com']);
   const args = ['--no-proxy-server', '--disable-quic', '--disable-blink-features=AutomationControlled'];
   if (rule) args.push(`--host-resolver-rules=${rule}`);
   const browser: Browser = await chromium.launch({ executablePath: chromePath(), headless: true, args, timeout: 30_000 });

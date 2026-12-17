@@ -1,0 +1,149 @@
+/**
+ * 小红书公开数据（原型）：最保守路线，沿用 OPERATIONS-DATA.md 阶段 3 的约定。
+ *
+ * - 只用用户已登录的持久化浏览器会话（profile 放 standardDataRoot()，不写 cookie 文件）；
+ * - 只读笔记页已渲染的 window.__INITIAL_STATE__.note.noteDetailMap，不调签名接口、不算 x-s；
+ * - 笔记链接必须带 xsec_token（裸链接会被 300031 拦住）；缺 token、未登录都直接给中文提示；
+ * - 公开页只有点赞/收藏/评论/分享，没有播放量，viewsTotal 一律 null。
+ */
+import { fileURLToPath } from 'node:url';
+import { spawnWorker } from './browser-worker.ts';
+
+export type XhsRef = { noteId: string; url: string };
+
+export type XhsNoteStat = {
+  noteId: string;
+  title: string;
+  publishedAt: string;
+  authorName: string;
+  authorId: string;
+  likesTotal: number | null;
+  commentsTotal: number | null;
+  savesTotal: number | null;
+  sharesTotal: number | null;
+  viewsTotal: null;
+};
+
+export type XhsBatchInput = { refs: XhsRef[] };
+export type XhsBatchResult = { notes: { ref: XhsRef; stat?: XhsNoteStat; error?: string }[] };
+export type XhsRunner = (input: XhsBatchInput) => Promise<XhsBatchResult>;
+export type XhsLoginResult = { ok: boolean; message: string };
+
+const NOTE_URL = /https?:\/\/(?:www\.)?(?:xiaohongshu\.com|rednote\.com)\/(?:explore|discovery\/item)\/([0-9a-f]{24})(\?[^\s]*)?/gi;
+const BARE_NOTE_ID = /(?<![0-9a-f])([0-9a-f]{24})(?![0-9a-f])/gi;
+
+/**
+ * 从文本里抽笔记链接：只认 /explore/<24 位 id> 或 /discovery/item/<id>，且必须带 xsec_token。
+ * 缺 token 的链接与裸编号单独放进 problems，由上层转成中文警告。
+ */
+export function parseXhsRefs(input: string): { refs: XhsRef[]; problems: string[] } {
+  const refs: XhsRef[] = [];
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  const rest = input.replace(NOTE_URL, (whole, id: string) => {
+    if (seen.has(id)) return ' ';
+    seen.add(id);
+    let url: URL;
+    try {
+      url = new URL(whole);
+    } catch {
+      problems.push(`笔记 ${id} 的链接格式不对`);
+      return ' ';
+    }
+    const token = url.searchParams.get('xsec_token');
+    if (!token) {
+      problems.push(`笔记 ${id} 的链接缺少 xsec_token：请从搜索结果或分享里复制完整链接`);
+      return ' ';
+    }
+    const source = url.searchParams.get('xsec_source');
+    const host = /rednote\.com$/i.test(url.hostname) ? 'www.rednote.com' : 'www.xiaohongshu.com';
+    const query = new URLSearchParams({ xsec_token: token, ...(source ? { xsec_source: source } : {}) });
+    refs.push({ noteId: id, url: `https://${host}/explore/${id}?${query.toString()}` });
+    return ' ';
+  });
+  for (const match of rest.matchAll(BARE_NOTE_ID)) {
+    const id = match[1];
+    if (seen.has(id)) continue;
+    seen.add(id);
+    problems.push(`笔记 ${id} 只有编号没有链接：需要带 xsec_token 的完整分享链接`);
+  }
+  if (input.trim() && !refs.length && !problems.length) {
+    problems.push('没从输入里认出小红书笔记链接：需要 https://www.xiaohongshu.com/explore/<id>?xsec_token=… 的完整链接');
+  }
+  return { refs, problems };
+}
+
+/** 小红书互动数常是字符串："85"、"1.2万"、"10万+"；认不出（如"赞"）给 null，不猜。 */
+export function parseXhsCount(raw: unknown): number | null {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? Math.round(raw) : null;
+  if (typeof raw !== 'string') return null;
+  const text = raw.trim().replace(/,/g, '');
+  if (!text) return null;
+  const match = /^(\d+(?:\.\d+)?)\s*(万|w|W)?\s*\+?$/.exec(text);
+  if (!match) return null;
+  const base = Number(match[1]);
+  if (!Number.isFinite(base)) return null;
+  return Math.round(match[2] ? base * 10_000 : base);
+}
+
+const textOf = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+
+/** 页面里只取需要的字段（整块 __INITIAL_STATE__ 可能几 MB），再在 Node 侧归一成统计。 */
+export function xhsStatFromRaw(raw: unknown, fallbackId: string): XhsNoteStat | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const note = raw as Record<string, unknown>;
+  const interact = (note.interactInfo ?? {}) as Record<string, unknown>;
+  const user = (note.user ?? {}) as Record<string, unknown>;
+  const time = number(note.time) ?? (typeof note.time === 'string' && Number.isFinite(Number(note.time)) ? Number(note.time) : null);
+  return {
+    noteId: textOf(note.noteId) || fallbackId,
+    title: textOf(note.title),
+    publishedAt: time === null ? '' : new Date(time).toISOString(),
+    authorName: textOf(user.nickname),
+    authorId: textOf(user.userId),
+    likesTotal: parseXhsCount(interact.likedCount),
+    commentsTotal: parseXhsCount(interact.commentCount),
+    savesTotal: parseXhsCount(interact.collectedCount),
+    sharesTotal: parseXhsCount(interact.shareCount),
+    viewsTotal: null,
+  };
+}
+
+/** 从 window.__INITIAL_STATE__ 里取单篇笔记；未登录时 noteDetailMap 只有 "undefined" 占位，返回 null。 */
+export function extractXhsNote(state: unknown, noteId: string): XhsNoteStat | null {
+  const map = (state as { note?: { noteDetailMap?: Record<string, unknown> } } | null)?.note?.noteDetailMap;
+  if (!map || typeof map !== 'object') return null;
+  const pick = (entry: unknown) => (entry as { note?: Record<string, unknown> } | null)?.note;
+  let note = pick(map[noteId]);
+  if (!note) {
+    for (const key of Object.keys(map)) {
+      if (key === 'undefined') continue;
+      note = pick(map[key]);
+      if (note) break;
+    }
+  }
+  return xhsStatFromRaw(note, noteId);
+}
+
+const WORKER = fileURLToPath(new URL('./xhs-worker.ts', import.meta.url));
+const LOGIN_WORKER = fileURLToPath(new URL('./xhs-login-worker.ts', import.meta.url));
+
+export async function runXhsBrowser(input: XhsBatchInput, timeoutMs = 180_000): Promise<XhsBatchResult> {
+  try {
+    return await spawnWorker<XhsBatchResult>(WORKER, input, timeoutMs, '小红书采集超时：浏览器渲染太久，先少贴几条再试');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw Error(message.startsWith('小红书') ? message : `小红书采集失败：${message}`);
+  }
+}
+
+/** 打开可见的登录窗口让用户扫码，登录成功或窗口关闭后返回。 */
+export async function runXhsLogin(timeoutMs = 210_000): Promise<XhsLoginResult> {
+  try {
+    return await spawnWorker<XhsLoginResult>(LOGIN_WORKER, {}, timeoutMs, '小红书登录窗口等待超时');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, message: message.startsWith('小红书') ? message : `小红书登录失败：${message}` };
+  }
+}

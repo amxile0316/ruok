@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {Link, useNavigate} from 'react-router'
 import {attribute,captureMetrics,emptyWork,METRICS_STALE_DAYS,metricsOf,parseCsv,pendingMetrics,PLATFORMS,staleWorks,summarize,suggestions,trend,type Work} from './model.ts'
-import {fetchFollowers,fetchWorks,saveFollowers,collectFromPlatform,type FollowerPoint} from './metrics-client.ts'
+import {fetchFollowers,fetchWorks,saveFollowers,collectFromPlatform,loginXiaohongshu,type FollowerPoint} from './metrics-client.ts'
 import {takeAnalyticsHandoff,topicsHandoffFromWork,writeTopicsHandoff,type AnalyticsHandoff} from '@/workspace/handoff'
 import {useOperations} from '@/operations/useOperations.ts'
 import {appendProfileMemory} from '@/operations/model.ts'
@@ -12,11 +12,12 @@ const pct = (value: number) => `${(value * 100).toFixed(1)}%`
 const compact = (value: number) => (value >= 10000 ? `${(value / 10000).toFixed(1)} 万` : String(value))
 const sourceLabel = (source: Work['metricsSource']) => source === 'csv' ? 'CSV 导入' : source === 'api' ? '平台回采' : '手动录入'
 
-/** 采集器目前覆盖三个平台；抖音靠本机浏览器渲染公开页面取数，不登录。 */
+/** 采集器目前覆盖四个平台；抖音靠浏览器渲染公开页，小红书靠已登录的持久化浏览器会话。 */
 const COLLECT_PLATFORMS = [
   {id: 'bilibili', label: 'B 站', hint: '贴作品链接或 BV 号；填 UID 就顺带采最近作品与粉丝'},
   {id: 'x', label: 'X', hint: '贴帖子链接；X 只公开赞与回复，没有播放量'},
   {id: 'douyin', label: '抖音', hint: '贴作品链接、视频 ID 或分享短链；填主页链接就顺带取粉丝总数，公开页没有播放量'},
+  {id: 'xiaohongshu', label: '小红书', hint: '贴带 xsec_token 的完整笔记链接（https://www.xiaohongshu.com/explore/…?xsec_token=…）；先点「登录小红书」扫码，公开页没有播放量'},
 ] as const
 
 type Rejection = {line: string | number; error: string}
@@ -70,9 +71,11 @@ export default function AnalyticsPage() {
   const [warnings, setWarnings] = useState<string[]>([])
   const [followers, setFollowers] = useState<FollowerPoint[]>([])
   const [followerDraft, setFollowerDraft] = useState<{day: string; platform: string; total: string}>({day: new Date().toISOString().slice(0, 10), platform: PLATFORMS[0], total: ''})
-  const [collectDraft, setCollectDraft] = useState<{platform: 'bilibili' | 'x' | 'douyin'; targets: string; uid: string}>({platform: 'bilibili', targets: '', uid: ''})
+  const [collectDraft, setCollectDraft] = useState<{platform: 'bilibili' | 'x' | 'douyin' | 'xiaohongshu'; targets: string; uid: string}>({platform: 'bilibili', targets: '', uid: ''})
   const [collecting, setCollecting] = useState(false)
   const [collectNote, setCollectNote] = useState('')
+  const [xhsLoggingIn, setXhsLoggingIn] = useState(false)
+  const [xhsLoginNote, setXhsLoginNote] = useState('')
   const [selected, setSelected] = useState('')
   const [editingId, setEditingId] = useState('')
   const [draft, setDraft] = useState<Omit<Work, 'id'> | null>(null)
@@ -317,7 +320,7 @@ export default function AnalyticsPage() {
   const submitCollect = async () => {
     if (collecting) return
     if (!collectDraft.targets.trim() && !((collectDraft.platform === 'bilibili' || collectDraft.platform === 'douyin') && collectDraft.uid.trim())) {
-      return flash(collectDraft.platform === 'douyin' ? '先贴抖音作品链接或视频 ID，或者填一个抖音主页链接' : '先贴作品链接或 BV 号，或者填一个 B 站账号 UID')
+      return flash(collectDraft.platform === 'douyin' ? '先贴抖音作品链接或视频 ID，或者填一个抖音主页链接' : collectDraft.platform === 'xiaohongshu' ? '先贴带 xsec_token 的小红书完整笔记链接' : '先贴作品链接或 BV 号，或者填一个 B 站账号 UID')
     }
     setCollecting(true)
     setCollectNote('')
@@ -336,6 +339,23 @@ export default function AnalyticsPage() {
       flash(`采集失败：${failure instanceof Error ? failure.message : String(failure)}`)
     } finally {
       setCollecting(false)
+    }
+  }
+
+  /** 小红书登录：弹出一个可见浏览器窗口让用户扫码，检测到登录后窗口自动关闭。 */
+  const submitXhsLogin = async () => {
+    if (xhsLoggingIn) return
+    setXhsLoggingIn(true)
+    setXhsLoginNote('请在弹出的浏览器窗口里扫码登录，成功后窗口会自动关闭…')
+    try {
+      const result = await loginXiaohongshu()
+      setXhsLoginNote(result.message)
+      flash(result.ok ? '小红书已登录' : `小红书登录未完成：${result.message}`)
+    } catch (failure) {
+      setXhsLoginNote('')
+      flash(`小红书登录失败：${failure instanceof Error ? failure.message : String(failure)}`)
+    } finally {
+      setXhsLoggingIn(false)
     }
   }
 
@@ -417,12 +437,12 @@ export default function AnalyticsPage() {
       )}
 
       <section className="an-panel an-collect">
-        <div className="an-panel__head"><h2>平台采集</h2><span className="an-hint">只读平台公开数据，不登录也不存账号；B 站记累计播放并按天算增量，X 只有赞与回复，抖音用本机浏览器渲染页面且没有播放量</span></div>
+        <div className="an-panel__head"><h2>平台采集</h2><span className="an-hint">只读平台公开数据，不存账号密码；B 站按天算增量，X 只有赞与回复，抖音用本机浏览器渲染页面，小红书需扫码登录后读已渲染笔记页；后两者都没有播放量</span></div>
         <div className="an-fields">
           <label className="an-field"><span>平台</span>
             <select
               value={collectDraft.platform}
-              onChange={event => setCollectDraft({...collectDraft, platform: event.target.value === 'x' ? 'x' : event.target.value === 'douyin' ? 'douyin' : 'bilibili'})}
+              onChange={event => setCollectDraft({...collectDraft, platform: event.target.value === 'x' ? 'x' : event.target.value === 'douyin' ? 'douyin' : event.target.value === 'xiaohongshu' ? 'xiaohongshu' : 'bilibili'})}
             >
               {COLLECT_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
@@ -432,7 +452,7 @@ export default function AnalyticsPage() {
               type="text"
               placeholder={collectDraft.platform === 'douyin' ? 'https://www.douyin.com/user/...' : '546195 或空间链接'}
               value={collectDraft.uid}
-              disabled={collectDraft.platform === 'x'}
+              disabled={collectDraft.platform === 'x' || collectDraft.platform === 'xiaohongshu'}
               onChange={event => setCollectDraft({...collectDraft, uid: event.target.value})}
             />
           </label>
@@ -446,10 +466,16 @@ export default function AnalyticsPage() {
           />
         </label>
         <div className="an-form__actions">
+          {collectDraft.platform === 'xiaohongshu' && (
+            <button type="button" className="an-btn" disabled={xhsLoggingIn || collecting} onClick={() => { void submitXhsLogin() }}>
+              {xhsLoggingIn ? '等待扫码登录…' : '登录小红书'}
+            </button>
+          )}
           <button type="button" className="an-btn an-btn--primary" disabled={collecting} onClick={() => { void submitCollect() }}>
             {collecting ? '采集进行中…' : '开始采集'}
           </button>
         </div>
+        {xhsLoginNote && <p className="an-hint">{xhsLoginNote}</p>}
         {collectNote ? <p className="an-hint">{collectNote}</p> : <p className="an-hint">第一次采集只记下平台累计值，第二天再采才有当天增量。</p>}
       </section>
 

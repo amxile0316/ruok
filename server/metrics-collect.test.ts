@@ -19,6 +19,12 @@ import {
   type DouyinRunner,
   type DouyinWorkStat,
 } from './metrics/collectors/douyin.ts';
+import {
+  extractXhsNote,
+  parseXhsCount,
+  parseXhsRefs,
+  type XhsRunner,
+} from './metrics/collectors/xhs.ts';
 import { metricsDatabase } from './metrics/db.ts';
 import type { HttpText } from './metrics/collectors/http.ts';
 import { dechunk, parseHttpResponse, parseProxyValue } from './metrics/collectors/proxy.ts';
@@ -352,6 +358,140 @@ test('抖音一条都没采到要报错，运行记录标成 error', async () =>
   }
 });
 
+test('小红书笔记链接：必须带 xsec_token，裸链接与裸编号都给出原因', () => {
+  const good = 'https://www.xiaohongshu.com/explore/6aa4b5e80000000028037e0b?xsec_token=ABArs&xsec_source=pc_search';
+  const parsed = parseXhsRefs(
+    `${good}\n${good}\nhttps://www.xiaohongshu.com/explore/6cc4b5e80000000028037e0d\nhttps://www.rednote.com/explore/6bb4b5e80000000028037e0c?xsec_token=XYZ`,
+  );
+  assert.equal(parsed.refs.length, 2);
+  assert.equal(parsed.refs[0].noteId, '6aa4b5e80000000028037e0b');
+  assert.equal(parsed.refs[0].url, 'https://www.xiaohongshu.com/explore/6aa4b5e80000000028037e0b?xsec_token=ABArs&xsec_source=pc_search');
+  assert.equal(parsed.refs[1].url, 'https://www.rednote.com/explore/6bb4b5e80000000028037e0c?xsec_token=XYZ');
+  assert.ok(parsed.problems.some(problem => problem.includes('6cc4b5e80000000028037e0d') && /缺少 xsec_token/.test(problem)));
+  const bare = parseXhsRefs('https://www.xiaohongshu.com/explore/6aa4b5e80000000028037e0b');
+  assert.equal(bare.refs.length, 0);
+  assert.match(bare.problems[0], /缺少 xsec_token/);
+  const random = parseXhsRefs('没有链接');
+  assert.equal(random.refs.length, 0);
+  assert.match(random.problems[0], /没从输入里认出/);
+});
+
+test('小红书互动数与页面状态提取：缺失留空、万为单位换算', () => {
+  assert.equal(parseXhsCount('85'), 85);
+  assert.equal(parseXhsCount('1.2万'), 12000);
+  assert.equal(parseXhsCount('10万+'), 100000);
+  assert.equal(parseXhsCount('赞'), null);
+  assert.equal(parseXhsCount(undefined), null);
+  const state = {
+    note: {
+      noteDetailMap: {
+        '6aa4b5e80000000028037e0b': {
+          note: {
+            noteId: '6aa4b5e80000000028037e0b',
+            title: '周末徒步',
+            time: 1_765_000_000_000,
+            user: { nickname: '测试作者', userId: 'u1' },
+            interactInfo: { likedCount: '85', collectedCount: '1.2万', commentCount: '3', shareCount: '' },
+          },
+        },
+      },
+    },
+  };
+  const stat = extractXhsNote(state, '6aa4b5e80000000028037e0b');
+  assert.equal(stat?.likesTotal, 85);
+  assert.equal(stat?.savesTotal, 12000);
+  assert.equal(stat?.commentsTotal, 3);
+  assert.equal(stat?.sharesTotal, null);
+  assert.equal(stat?.viewsTotal, null);
+  assert.equal(stat?.authorName, '测试作者');
+  assert.equal(stat?.publishedAt, new Date(1_765_000_000_000).toISOString());
+  assert.equal(extractXhsNote({ note: { noteDetailMap: { undefined: {} } } }, 'x'), null);
+});
+
+test('小红书单篇：读已渲染笔记页取互动数，播放留空，缺 token 的链接只记警告', async () => {
+  const f = fixture();
+  try {
+    let likes = 85;
+    const calls: string[][] = [];
+    const xiaohongshu: XhsRunner = async input => {
+      calls.push(input.refs.map(ref => ref.noteId));
+      return {
+        notes: input.refs.map(ref => ({
+          ref,
+          stat: {
+            noteId: ref.noteId,
+            title: '周末徒步',
+            publishedAt: '2026-12-10T00:00:00.000Z',
+            authorName: '测试作者',
+            authorId: 'u1',
+            likesTotal: likes,
+            commentsTotal: 3,
+            savesTotal: 10,
+            sharesTotal: 1,
+            viewsTotal: null,
+          },
+        })),
+      };
+    };
+    const good = 'https://www.xiaohongshu.com/explore/6aa4b5e80000000028037e0b?xsec_token=ABArs&xsec_source=pc_search';
+    const bare = 'https://www.xiaohongshu.com/explore/6cc4b5e80000000028037e0d';
+    const first = await collectMetrics({ platform: 'xiaohongshu', targets: `${good}\n${bare}`, today: '2026-12-12', xiaohongshu });
+    assert.deepEqual(calls[0], ['6aa4b5e80000000028037e0b']);
+    assert.equal(first.works.length, 1);
+    assert.equal(first.works[0].platformWorkId, '6aa4b5e80000000028037e0b');
+    assert.equal(first.works[0].views, null, '小红书公开页没有播放量，必须留空');
+    assert.match(first.works[0].note, /不公开播放量/);
+    assert.ok(first.warnings.some(warning => /缺少 xsec_token/.test(warning)));
+
+    likes = 100;
+    await collectMetrics({ platform: 'xiaohongshu', targets: good, today: '2026-12-13', xiaohongshu });
+    const row = metricsDatabase()
+      .prepare(`SELECT likes, extra_json FROM metric_snapshots WHERE platform='xiaohongshu' AND platform_work_id=? AND day='2026-12-13'`)
+      .get('6aa4b5e80000000028037e0b') as { likes: number; extra_json: string };
+    assert.equal(row.likes, 15, '第二天点赞增量 = 100 - 85');
+    const extra = JSON.parse(row.extra_json) as Record<string, unknown>;
+    assert.equal(extra.authorName, '测试作者');
+    assert.equal(extra.likesTotal, 100);
+    assert.equal(extra.viewsTotal, null);
+
+    const board = buildBoard({ days: 2, today: '2026-12-13' });
+    assert.equal(board.trend[1].interaction, 15);
+    assert.equal(board.cards.engagementRate.value, null, '没有播放就不给互动率');
+    assert.ok(!JSON.stringify(board).includes('NaN'));
+  } finally {
+    f.done();
+  }
+});
+
+test('小红书没有链接或一条都没采到都要报错并留痕', async () => {
+  const f = fixture();
+  try {
+    await assert.rejects(
+      () => collectMetrics({ platform: 'xiaohongshu', targets: '没有链接', today: '2026-12-13', xiaohongshu: async () => ({ notes: [] }) }),
+      /没有可采集的小红书笔记/,
+    );
+    const xiaohongshu: XhsRunner = async input => ({
+      notes: input.refs.map(ref => ({ ref, error: '小红书登录态失效或还没登录' })),
+    });
+    await assert.rejects(
+      () =>
+        collectMetrics({
+          platform: 'xiaohongshu',
+          targets: 'https://www.xiaohongshu.com/explore/6aa4b5e80000000028037e0b?xsec_token=ABArs',
+          today: '2026-12-13',
+          xiaohongshu,
+        }),
+      /小红书一条都没采到/,
+    );
+    const runs = recentCollectRuns();
+    assert.equal(runs[0].status, 'error');
+    assert.equal(runs[0].platformName, '小红书');
+    assert.match(runs[0].error ?? '', /小红书一条都没采到/);
+  } finally {
+    f.done();
+  }
+});
+
 test('X 单帖：只记赞与回复，播放留空并说明原因', async () => {
   const f = fixture();
   try {
@@ -405,8 +545,8 @@ test('采集失败要留痕：一条都没采到时报错，运行记录标成 e
     const runs = recentCollectRuns();
     assert.equal(runs[0].status, 'error');
     assert.match(runs[0].error ?? '', /一条都没采到/);
-    // 抖音、小红书这些还没有公开采集器，要明确说不支持，而不是静默成功
-    await assert.rejects(() => collectMetrics({ platform: '小红书', targets: 'x' }), /还没有公开数据采集器/);
+    // 视频号这些还没有公开采集器，要明确说不支持，而不是静默成功
+    await assert.rejects(() => collectMetrics({ platform: '视频号', targets: 'x' }), /还没有公开数据采集器/);
   } finally {
     f.done();
   }

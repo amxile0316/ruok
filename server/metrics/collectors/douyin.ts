@@ -10,8 +10,8 @@
  * - 公开页的 play_count 恒为 0（不公开），viewsTotal 一律 null，交给上层写「平台不公开播放量」；
  * - 主页只取粉丝总数，不翻作品列表。
  */
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { spawnWorker } from './browser-worker.ts';
 
 /** 作品引用：完整链接/裸 ID 直接认；短链 v.douyin.com 只能交给页面跳转。 */
 export type DouyinRef = { kind: 'id'; id: string } | { kind: 'url'; url: string };
@@ -85,43 +85,11 @@ const WORKER = fileURLToPath(new URL('./douyin-worker.ts', import.meta.url));
  * 浏览器渲染放在独立子进程里：启动慢、可能被平台风控拖住，失败或超时都不影响主服务。
  * 输入走 stdin、结果走 stdout 的 RESULT 行，和内置出片的 worker 同一套约定。
  */
-export function runDouyinBrowser(input: DouyinBatchInput, timeoutMs = 180_000): Promise<DouyinBatchResult> {
-  return new Promise((resolve, reject) => {
-    const env: NodeJS.ProcessEnv = { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) };
-    const child = spawn(process.execPath, ['--experimental-strip-types', WORKER], {
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
-    let out = '';
-    let err = '';
-    let settled = false;
-    const finish = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      fn();
-    };
-    const timer = setTimeout(() => {
-      child.kill();
-      finish(() => reject(Error('抖音采集超时：浏览器渲染太久，先少贴几条再试')));
-    }, timeoutMs);
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (data: string) => { out = (out + data).slice(-2_000_000); });
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (data: string) => { err = (err + data).slice(-8_000); });
-    child.once('error', error => finish(() => reject(error)));
-    child.once('close', code => {
-      const line = out.split('\n').filter(item => item.startsWith('RESULT:')).at(-1);
-      if (code === 0 && line) {
-        try {
-          const parsed = JSON.parse(line.slice(7)) as DouyinBatchResult;
-          finish(() => resolve(parsed));
-          return;
-        } catch { /* 落到下面的报错 */ }
-      }
-      finish(() => reject(Error(`抖音采集失败：${(err.trim() || out.trim() || `退出码 ${code}`).split('\n').slice(-6).join(' ')}`)));
-    });
-    child.stdin.end(JSON.stringify(input));
-  });
+export async function runDouyinBrowser(input: DouyinBatchInput, timeoutMs = 180_000): Promise<DouyinBatchResult> {
+  try {
+    return await spawnWorker<DouyinBatchResult>(WORKER, input, timeoutMs, '抖音采集超时：浏览器渲染太久，先少贴几条再试');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw Error(message.startsWith('抖音采集') ? message : `抖音采集失败：${message}`);
+  }
 }

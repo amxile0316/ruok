@@ -160,7 +160,19 @@ export type CollectResult = {
   followers: {total: number; gain: number | null} | null
 }
 
-/** 触发一次公开数据采集；平台支持 B 站、X 与抖音，其余服务端会回中文错误。 */
+/** 打开小红书登录窗口扫码；返回是否登录成功与中文提示。 */
+export async function loginXiaohongshu(fetchImpl: FetchLike = fetch): Promise<{ok: boolean; message: string}> {
+  const response = await fetchImpl('/api/metrics/xiaohongshu/login', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: '{}',
+  })
+  const data = await response.json() as {ok?: boolean; result?: {ok?: boolean; message?: string}; error?: string}
+  if (!response.ok || !data.ok || !data.result) throw Error(data.error || '小红书登录接口不可用')
+  return {ok: Boolean(data.result.ok), message: String(data.result.message ?? '')}
+}
+
+/** 触发一次公开数据采集；平台支持 B 站、X、抖音与小红书，其余服务端会回中文错误。 */
 export async function collectFromPlatform(
   input: {platform: string; targets?: string; uid?: string; limit?: number},
   fetchImpl: FetchLike = fetch,

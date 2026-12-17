@@ -5,6 +5,7 @@ import { ensureMetricsSchema } from './metrics/migrate.ts';
 import { importCsv, normalizePlatform, parseCount, parseDay, upsertRows, type ImportRejection, type MetricRow } from './metrics/importer.ts';
 import { buildBoard } from './metrics-board.ts';
 import { collectMetrics, recentCollectRuns } from './metrics/collect.ts';
+import { runXhsLogin } from './metrics/collectors/xhs.ts';
 import { writeFollower } from './metrics/followers.ts';
 import { SNAPSHOT_COLUMNS } from './metrics/schema.ts';
 import { METRIC_SOURCES, type MetricsSource } from '../src/analytics/model.ts';
@@ -173,6 +174,9 @@ export async function handleMetricsApi(req: IncomingMessage, res: ServerResponse
     }
     if (parts[0] === 'collect-runs' && parts.length === 1 && req.method === 'GET') {
       return sendJson(res, 200, { ok: true, result: { runs: recentCollectRuns(Number(params.get('limit')) || 10) } });
+    }
+    if (parts[0] === 'xiaohongshu' && parts[1] === 'login' && parts.length === 2 && req.method === 'POST') {
+      return sendJson(res, 200, { ok: true, result: await runXhsLogin() });
     }
     if (parts[0] === 'import' && parts.length === 1 && req.method === 'POST') {
       const body = await bodyJson(req) as { csv?: unknown; rows?: unknown; source?: unknown };
