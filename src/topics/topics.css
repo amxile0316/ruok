@@ -77,6 +77,16 @@ html[data-ui-theme=umbra] .topics-page {
 }
 .topics-field input:focus-visible { outline: none; border-color: var(--ruok-accent); box-shadow: var(--rk-focus-ring, 0 0 0 3px var(--ruok-accent-soft)); }
 .topics-field input::placeholder { color: var(--ruok-faint); }
+.topics-field select {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--tp-line-2);
+  border-radius: var(--rk-r-2, 6px);
+  background: var(--tp-field);
+  color: var(--ruok-ink);
+  font: 12.5px/1.6 inherit;
+}
+.topics-field select:focus-visible { outline: none; border-color: var(--ruok-accent); box-shadow: var(--rk-focus-ring, 0 0 0 3px var(--ruok-accent-soft)); }
 
 /* 热点取词: 只读取公开 RSS 的标题，点一条填进关键词，由人决定用不用。 */
 .topics-trend { display: grid; gap: 10px; }
@@ -253,6 +263,12 @@ html[data-ui-theme=warm] .topics-inline-link { color: var(--ruok-accent-text); }
 .topics-insight__viral li { display: grid; gap: 2px; padding: 6px 9px; border-radius: var(--rk-r-2, 6px); background: var(--tp-field); }
 .topics-insight__viral span { font-size: 12.5px; line-height: 1.5; color: var(--ruok-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topics-insight__viral em { font-style: normal; font-size: 11.5px; color: var(--ruok-muted); }
+.topics-insight__viral-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; font-size: 11.5px; }
+.topics-insight__switch { margin-top: 2px; }
+.topics-btn--small { padding: 4px 9px; font-size: 11.5px; }
+.topics-btn--ai { border-color: var(--ruok-accent); color: var(--ruok-accent-hi); }
+html[data-ui-theme=warm] .topics-btn--ai { color: var(--ruok-accent-text); }
+.topics-btn:disabled { opacity: .55; cursor: default; }
 .topics-insight__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .topics-insight__chips .topics-hint { margin: 0 4px 0 0; }
 .topics-insight__chips .topics-chip { padding: 4px 10px; font-size: 11.5px; cursor: pointer; }

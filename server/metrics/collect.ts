@@ -37,7 +37,7 @@ import {
   youtubeChannelUploads,
   youtubeWorkStats,
 } from './collectors/youtube.ts';
-import { previousFollowerTotal, writeFollower } from './followers.ts';
+import { previousFollower, writeFollower } from './followers.ts';
 
 export const COUNTERS = ['views', 'likes', 'comments', 'saves', 'shares'] as const;
 export type Counter = (typeof COUNTERS)[number];
@@ -61,6 +61,8 @@ export type CollectedWork = {
   views: number | null;
   viewsTotal: number | null;
   note: string;
+  /** 增量覆盖的天数：1 = 当天新增；>1 = 漏采后补采的区间增量。 */
+  spanDays: number;
 };
 
 export type CollectResult = {
@@ -71,7 +73,7 @@ export type CollectResult = {
   updated: number;
   works: CollectedWork[];
   warnings: string[];
-  followers: { total: number; gain: number | null } | null;
+  followers: { total: number; gain: number | null; spanDays: number } | null;
 };
 
 export type CollectInput = {
@@ -130,9 +132,18 @@ const LABELS: Record<Counter, string> = {
   shares: '累计转发',
 };
 
-/** 把平台原值换算成当天新增，顺便把「为什么没有增量」写清楚。 */
-export function buildSnapshotRow(draft: SnapshotDraft): { row: MetricRow; note: string } {
+/** 两天之间相差的自然日数：漏采跨天后差值不再是「当天新增」，而是这么多天的区间增量。 */
+export function spanDaysBetween(day: string, earlier: string): number {
+  const later = Date.parse(`${day}T00:00:00.000Z`);
+  const before = Date.parse(`${earlier}T00:00:00.000Z`);
+  if (!Number.isFinite(later) || !Number.isFinite(before)) return 1;
+  return Math.max(1, Math.round((later - before) / 86_400_000));
+}
+
+/** 把平台原值换算成当天新增（跨天漏采时是区间增量，记下 spanDays），顺便把「为什么没有增量」写清楚。 */
+export function buildSnapshotRow(draft: SnapshotDraft): { row: MetricRow; note: string; spanDays: number } {
   const previous = previousTotals(draft.platform, draft.platformWorkId, draft.day);
+  const spanDays = previous ? spanDaysBetween(draft.day, previous.day) : 1;
   const values: Totals = { views: null, likes: null, comments: null, saves: null, shares: null };
   for (const key of COUNTERS) {
     const current = draft.totals[key];
@@ -152,7 +163,9 @@ export function buildSnapshotRow(draft: SnapshotDraft): { row: MetricRow; note: 
         ? '首次采集只记累计，下次采集才有当天增量'
         : values.views === null
           ? '累计播放回退，这次没算增量'
-          : '';
+          : spanDays > 1
+            ? `距上次采集 ${spanDays} 天，这次差值是 ${spanDays} 天的区间增量，不是当天新增`
+            : '';
   const extra: Record<string, unknown> = { ...draft.extra };
   for (const key of COUNTERS) extra[`${key}Total`] = draft.totals[key];
   return {
@@ -167,8 +180,10 @@ export function buildSnapshotRow(draft: SnapshotDraft): { row: MetricRow; note: 
       shares: values.shares,
       extra,
       source: 'api',
+      spanDays,
     },
     note,
+    spanDays,
   };
 }
 
@@ -512,15 +527,17 @@ export async function collectMetrics(input: CollectInput = {}): Promise<CollectR
         views: number(built.row.views),
         viewsTotal: draft.totals.views,
         note: built.note,
+        spanDays: built.spanDays,
       });
     }
     const { inserted, updated } = upsertRows(rows, 'api');
     let followers: CollectResult['followers'] = null;
     if (bucket.followers) {
-      const before = previousFollowerTotal(platform, day);
-      const gain = before === null || bucket.followers.total < before ? null : bucket.followers.total - before;
-      writeFollower({ day, platform, total: bucket.followers.total, gain, loss: null, source: 'api' });
-      followers = { total: bucket.followers.total, gain };
+      const before = previousFollower(platform, day);
+      const spanDays = before ? spanDaysBetween(day, before.day) : 1;
+      const gain = before === null || bucket.followers.total < before.total ? null : bucket.followers.total - before.total;
+      writeFollower({ day, platform, total: bucket.followers.total, gain, loss: null, source: 'api', spanDays });
+      followers = { total: bucket.followers.total, gain, spanDays };
     }
     db.prepare(`UPDATE collect_runs SET finished_at=?, status='ok' WHERE id=?`).run(new Date().toISOString(), runId);
     return { runId, platform, day, inserted, updated, works, warnings, followers };

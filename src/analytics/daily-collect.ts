@@ -17,6 +17,7 @@ export type DailyCollectConfig = {
 }
 
 export const DAILY_COLLECT_STORAGE = 'ruok.metrics.daily-collect.v1'
+export const DAILY_COLLECT_LAST_STORAGE = 'ruok.metrics.daily-collect-last.v1'
 
 type StorageLike = {getItem(key: string): string | null; setItem(key: string, value: string): void}
 
@@ -145,4 +146,133 @@ export function summarizeDailyCollect(outcomes: readonly DailyCollectOutcome[]):
       ? `${platformLabel[outcome.platform]}：采到 ${outcome.result.works.length} 条（新增 ${outcome.result.inserted}、覆盖 ${outcome.result.updated}）`
       : `${platformLabel[outcome.platform]}：失败（${outcome.error}）`)
     .join(' · ')
+}
+
+/** 一次一键采集里某个平台的结果摘要：存进本机，页面刷新后还能看到上次采到什么、谁失败了。 */
+export type StoredDailyOutcome = {
+  platform: CollectPlatformId
+  ok: boolean
+  works: number
+  inserted: number
+  updated: number
+  /** 这次采集里最大的区间天数（>1 表示包含跨天补采的区间增量）。 */
+  spanDays: number
+  error?: string
+}
+
+export type StoredDailyRun = {
+  startedAt: number
+  finishedAt: number
+  outcomes: StoredDailyOutcome[]
+}
+
+function outcomeNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : null
+}
+
+export function toStoredOutcome(outcome: DailyCollectOutcome): StoredDailyOutcome {
+  if (!outcome.ok) {
+    return {platform: outcome.platform, ok: false, works: 0, inserted: 0, updated: 0, spanDays: 1, error: outcome.error}
+  }
+  const result = outcome.result
+  const spanDays = result.works.reduce((max, work) => Math.max(max, typeof work.spanDays === 'number' && work.spanDays > 1 ? work.spanDays : 1), 1)
+  return {
+    platform: outcome.platform,
+    ok: true,
+    works: outcomeNumber(result.works.length) ?? 0,
+    inserted: outcomeNumber(result.inserted) ?? 0,
+    updated: outcomeNumber(result.updated) ?? 0,
+    spanDays,
+  }
+}
+
+/** 单平台结果的一行说明（含区间增量提示）。 */
+export function describeStoredOutcome(item: StoredDailyOutcome): string {
+  if (!item.ok) return `${platformLabel[item.platform]}：失败（${item.error ?? '未知错误'}）`
+  const span = item.spanDays > 1 ? `，含 ${item.spanDays} 天区间增量` : ''
+  return `${platformLabel[item.platform]}：采到 ${item.works} 条（新增 ${item.inserted}、覆盖 ${item.updated}）${span}`
+}
+
+/**
+ * 把一次执行结果合并进上次记录：同一平台用新结果覆盖，其它平台保留。
+ * 单平台重试时 startedAt 沿用上次，finishedAt 更新为这次；首次执行两者相同。
+ */
+export function mergeDailyOutcomes(
+  previous: StoredDailyRun | null,
+  outcomes: readonly DailyCollectOutcome[],
+  at: number = Date.now(),
+): StoredDailyRun {
+  const byPlatform = new Map<CollectPlatformId, StoredDailyOutcome>()
+  for (const item of previous?.outcomes ?? []) byPlatform.set(item.platform, item)
+  for (const outcome of outcomes) byPlatform.set(outcome.platform, toStoredOutcome(outcome))
+  const merged = [...byPlatform.values()].sort((a, b) => orderOf(a.platform) - orderOf(b.platform))
+  return {
+    startedAt: previous?.startedAt ?? at,
+    finishedAt: at,
+    outcomes: merged,
+  }
+}
+
+/** 读取上次一键采集记录；脏数据、重复平台都丢掉，不抛错。 */
+export function loadDailyCollectLastRun(storage?: StorageLike): StoredDailyRun | null {
+  const store = storageOf(storage)
+  if (!store) return null
+  try {
+    const raw = store.getItem(DAILY_COLLECT_LAST_STORAGE)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    const row = parsed as Record<string, unknown>
+    if (!Array.isArray(row.outcomes)) return null
+    const byPlatform = new Map<CollectPlatformId, StoredDailyOutcome>()
+    for (const item of row.outcomes) {
+      if (!item || typeof item !== 'object') continue
+      const entry = item as Record<string, unknown>
+      if (!isPlatform(entry.platform) || typeof entry.ok !== 'boolean') continue
+      const works = outcomeNumber(entry.works) ?? 0
+      const inserted = outcomeNumber(entry.inserted) ?? 0
+      const updated = outcomeNumber(entry.updated) ?? 0
+      const spanDays = outcomeNumber(entry.spanDays) ?? 1
+      const error = text(entry.error)
+      if (!byPlatform.has(entry.platform)) {
+        byPlatform.set(entry.platform, {
+          platform: entry.platform,
+          ok: entry.ok,
+          works,
+          inserted,
+          updated,
+          spanDays: spanDays > 1 ? spanDays : 1,
+          ...(!entry.ok ? {error: error || '未知错误'} : {}),
+        })
+      }
+    }
+    if (!byPlatform.size) return null
+    const startedAt = typeof row.startedAt === 'number' && Number.isFinite(row.startedAt) ? row.startedAt : 0
+    const finishedAt = typeof row.finishedAt === 'number' && Number.isFinite(row.finishedAt) ? row.finishedAt : startedAt
+    return {
+      startedAt,
+      finishedAt,
+      outcomes: [...byPlatform.values()].sort((a, b) => orderOf(a.platform) - orderOf(b.platform)),
+    }
+  } catch {
+    return null
+  }
+}
+
+export function saveDailyCollectLastRun(run: StoredDailyRun, storage?: StorageLike): StoredDailyRun {
+  const store = storageOf(storage)
+  if (store) {
+    try { store.setItem(DAILY_COLLECT_LAST_STORAGE, JSON.stringify(run)) } catch { /* 存不下只影响上次结果展示 */ }
+  }
+  return run
+}
+
+/** 上次一键采集的一行摘要：几分钟前 / 今天 08:00 / 12-18 08:00，带成功平台数。 */
+export function describeDailyRun(run: StoredDailyRun): string {
+  const ok = run.outcomes.filter(item => item.ok).length
+  const date = new Date(run.finishedAt || run.startedAt)
+  const stamp = Number.isNaN(date.getTime())
+    ? '未知时间'
+    : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  return `${stamp} · ${ok}/${run.outcomes.length} 个平台成功`
 }

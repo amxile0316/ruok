@@ -1,13 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  DAILY_COLLECT_LAST_STORAGE,
   DAILY_COLLECT_STORAGE,
   describeCollectConfig,
+  describeDailyRun,
+  describeStoredOutcome,
   loadDailyCollectConfigs,
+  loadDailyCollectLastRun,
+  mergeDailyOutcomes,
   removeDailyCollectConfig,
   runDailyCollect,
   saveDailyCollectConfig,
+  saveDailyCollectLastRun,
   summarizeDailyCollect,
+  toStoredOutcome,
   type DailyCollectOutcome,
 } from './daily-collect.ts'
 import type {CollectResult} from './metrics-client.ts'
@@ -113,4 +120,42 @@ test('每日一键采集：进度回调逐个报告完成数', async () => {
     },
   )
   assert.deepEqual(seen, ['1/2:x:true', '2/2:douyin:true'])
+})
+
+test('上次一键采集记录：保存各平台结果与区间天数，失败平台可单独重试合并回去', () => {
+  const storage = memoryStorage()
+  const withSpan: DailyCollectOutcome = {
+    platform: 'youtube',
+    ok: true,
+    result: {
+      ...success('youtube', 1),
+      works: [{platformWorkId: 'v1', title: 't', day: '2026-12-19', views: 50, viewsTotal: 100, note: '3 天区间增量', spanDays: 3}],
+    },
+  }
+  const failed: DailyCollectOutcome = {platform: 'x', ok: false, error: 'X 没有采到'}
+  const first = mergeDailyOutcomes(null, [withSpan, failed], 1000)
+  assert.equal(first.startedAt, 1000)
+  assert.equal(first.finishedAt, 1000)
+  assert.deepEqual(first.outcomes.map(item => [item.platform, item.ok, item.spanDays]), [['x', false, 1], ['youtube', true, 3]])
+  assert.equal(describeStoredOutcome(first.outcomes[1]), 'YouTube：采到 1 条（新增 1、覆盖 0），含 3 天区间增量')
+  assert.equal(describeStoredOutcome(first.outcomes[0]), 'X：失败（X 没有采到）')
+  assert.match(describeDailyRun(first), /2026-|1970-|·.*1\/2 个平台成功/)
+
+  saveDailyCollectLastRun(first, storage)
+  const loaded = loadDailyCollectLastRun(storage)
+  assert.deepEqual(loaded, first)
+
+  // 只重试 X：保留 YouTube 的结果与 startedAt，finishedAt 更新为这次
+  const retried = mergeDailyOutcomes(first, [{platform: 'x', ok: true, result: success('x', 2)}], 2000)
+  assert.equal(retried.startedAt, 1000)
+  assert.equal(retried.finishedAt, 2000)
+  assert.deepEqual(retried.outcomes.map(item => [item.platform, item.ok, item.inserted]), [['x', true, 2], ['youtube', true, 1]])
+  assert.equal(toStoredOutcome(failed).error, 'X 没有采到')
+
+  // 脏数据不抛错
+  storage.setItem(DAILY_COLLECT_LAST_STORAGE, '{broken')
+  assert.equal(loadDailyCollectLastRun(storage), null)
+  storage.setItem(DAILY_COLLECT_LAST_STORAGE, JSON.stringify({startedAt: 'x', outcomes: [{platform: 'weibo', ok: true}, {platform: 'x', ok: false, error: '  '}]}))
+  const dirty = loadDailyCollectLastRun(storage)
+  assert.deepEqual(dirty?.outcomes, [{platform: 'x', ok: false, works: 0, inserted: 0, updated: 0, spanDays: 1, error: '未知错误'}])
 })

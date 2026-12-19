@@ -1,7 +1,8 @@
-import {useCallback,useEffect,useState} from 'react'
+import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router'
 import {PLATFORMS} from './model.ts'
 import {fetchBoard,type Board,type BoardPlatform,type BoardTrendPoint,type BoardWork} from './metrics-client.ts'
+import type {DailyCollectConfig} from './daily-collect.ts'
 
 /** 与运营分析页同一套口径：超过 1 万折成「1.2 万」，其余走千分位；null 一律显示「—」。 */
 const pct = (value: number | null) => (value === null ? '—' : `${(value * 100).toFixed(1)}%`)
@@ -55,7 +56,7 @@ function segments(points: BoardTrendPoint[], key: 'views' | 'interaction', proje
   return runs
 }
 
-function TrendChart({points}: {points: BoardTrendPoint[]}) {
+function TrendChart({points, intervalDays = []}: {points: BoardTrendPoint[]; intervalDays?: {day: string; spanDays: number}[]}) {
   const width = 720, height = 240, left = 56, right = 16, top = 16, bottom = 30
   const max = Math.max(1, ...points.flatMap(point => [point.views ?? 0, point.interaction ?? 0]))
   const step = points.length > 1 ? (width - left - right) / (points.length - 1) : 0
@@ -64,13 +65,14 @@ function TrendChart({points}: {points: BoardTrendPoint[]}) {
   const hitWidth = Math.max(step, 6)
   const labels = points.length > 1 ? [0, Math.floor((points.length - 1) / 2), points.length - 1] : [0]
   const ticks = [...new Set([0, Math.round(max / 2), max])]
+  const intervalByDay = useMemo(() => new Map(intervalDays.map(item => [item.day, item.spanDays])), [intervalDays])
 
   return (
     <>
       <p className="bd-legend">
         <span><i className="is-views" />播放</span>
         <span><i className="is-interaction" />互动</span>
-        <span className="an-hint">没有数据的日期断线，不按 0 画</span>
+        <span className="an-hint">没有数据的日期断线，不按 0 画{intervalByDay.size > 0 ? '；△ 表示区间增量（跨多天补采）' : ''}</span>
       </p>
       <svg className="an-trend bd-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="播放与互动的按天趋势">
         {ticks.map(value => (
@@ -93,9 +95,17 @@ function TrendChart({points}: {points: BoardTrendPoint[]}) {
             })}
           </g>
         ))}
+        {points.map((point, index) => {
+          const span = intervalByDay.get(point.day)
+          return span ? (
+            <text key={`interval-${point.day}`} className="bd-interval-mark" x={x(index)} y={top + 10} textAnchor="middle">
+              △<title>{`${point.day} 含 ${span} 天区间增量`}</title>
+            </text>
+          ) : null
+        })}
         {points.map((point, index) => (
           <rect key={point.day} className="bd-hit" x={x(index) - hitWidth / 2} y={top} width={hitWidth} height={height - top - bottom}>
-            <title>{`${point.day} · 播放 ${count(point.views)} · 互动 ${count(point.interaction)} · 涨粉 ${count(point.follows)}`}</title>
+            <title>{`${point.day} · 播放 ${count(point.views)} · 互动 ${count(point.interaction)} · 涨粉 ${count(point.follows)}${intervalByDay.has(point.day) ? ` · 区间增量（跨 ${intervalByDay.get(point.day)} 天）` : ''}`}</title>
           </rect>
         ))}
         {labels.map(index => (
@@ -142,12 +152,22 @@ function WorkTable({rows}: {rows: BoardWork[]}) {
   )
 }
 
-export default function BoardPanel() {
+export type BoardPanelProps = {
+  /** 已保存的每日采集配置：看板断档提醒里据此提供「立即补采」。 */
+  dailyConfigs?: readonly DailyCollectConfig[]
+  dailyRunning?: boolean
+  /** 由运营分析页执行一次每日采集；返回结果摘要供看板展示，随后看板自己刷新数据。 */
+  onQuickCollect?: () => Promise<{ok: boolean; summary: string}>
+}
+
+export default function BoardPanel({dailyConfigs = [], dailyRunning = false, onQuickCollect}: BoardPanelProps = {}) {
   const [days, setDays] = useState(30)
   const [platform, setPlatform] = useState('')
   const [board, setBoard] = useState<Board | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [quickBusy, setQuickBusy] = useState(false)
+  const [quickNote, setQuickNote] = useState('')
 
   /** 取数只走 metrics-client，组件自己不拼接口地址。 */
   const load = useCallback(async () => {
@@ -164,6 +184,22 @@ export default function BoardPanel() {
   }, [days, platform])
 
   useEffect(() => { void load() }, [load])
+
+  /** 立即补采：调用运营分析页的每日采集，完成后强制刷新看板，让断档提醒与趋势马上更新。 */
+  const quickCollect = async () => {
+    if (quickBusy || dailyRunning || !onQuickCollect) return
+    setQuickBusy(true)
+    setQuickNote('')
+    try {
+      const result = await onQuickCollect()
+      setQuickNote(result.summary)
+      await load()
+    } catch (failure) {
+      setQuickNote(`补采失败：${failure instanceof Error ? failure.message : String(failure)}`)
+    } finally {
+      setQuickBusy(false)
+    }
+  }
 
   return (
     <>
@@ -185,6 +221,7 @@ export default function BoardPanel() {
         </div>
         <p className="an-hint">
           {board ? `统计区间 ${board.range.from} ~ ${board.range.to}（${board.range.days} 天，环比对上一等长周期）` : '按天聚合服务端运营库，环比对比上一个等长周期'}
+          {board?.health.intervalDays?.length ? ` · 含 ${board.health.intervalDays.length} 天区间增量` : ''}
           {loading ? ' · 正在刷新…' : ''}
         </p>
         {error && (
@@ -217,7 +254,7 @@ export default function BoardPanel() {
           <div className="an-grid">
             <section className="an-panel">
               <div className="an-panel__head"><h2>趋势</h2><span className="an-hint">按天</span></div>
-              <TrendChart points={board.trend} />
+              <TrendChart points={board.trend} intervalDays={board.health.intervalDays ?? []} />
             </section>
 
             <section className="an-panel">
@@ -238,15 +275,30 @@ export default function BoardPanel() {
               {(() => {
                 const notice = gapNotice(board)
                 return (
-                  <div className={`bd-gap bd-gap--${notice.tone}`} role="status">
-                    <div>
-                      <b>{notice.title}</b>
-                      <p>{notice.text}</p>
+                  <>
+                    <div className={`bd-gap bd-gap--${notice.tone}`} role="status">
+                      <div>
+                        <b>{notice.title}</b>
+                        <p>{notice.text}</p>
+                      </div>
+                      <div className="bd-gap__actions">
+                        {dailyConfigs.length > 0 && onQuickCollect && (
+                          <button type="button" className="an-btn an-btn--primary" disabled={quickBusy || dailyRunning} onClick={() => { void quickCollect() }}>
+                            {quickBusy || dailyRunning ? '补采中…' : '立即补采'}
+                          </button>
+                        )}
+                        <Link className="an-btn" to="/analytics?view=analysis">{dailyConfigs.length > 0 ? '每日采集配置' : '去每日采集'}</Link>
+                      </div>
                     </div>
-                    <Link className="an-btn" to="/analytics?view=analysis">去每日采集</Link>
-                  </div>
+                    {quickNote && <p className="an-hint" role="status">{quickNote}</p>}
+                  </>
                 )
               })()}
+              {(board.health.intervalDays?.length ?? 0) > 0 && (
+                <p className="an-hint bd-interval-note">
+                  区间增量提示：{board.health.intervalDays!.map(item => `${item.day}（跨 ${item.spanDays} 天）`).join('、')} 的数值是漏采后补采的累计差值，不是当天新增；看趋势与环比时不要和单日数据直接比较。
+                </p>
+              )}
               <dl className="an-facts">
                 <div><dt>超过 14 天未回填</dt><dd>{board.health.staleWorks} 条作品</dd></div>
                 <div><dt>标题兜底的作品</dt><dd>{board.health.titleFallbackWorks} 条</dd></div>

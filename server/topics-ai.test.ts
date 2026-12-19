@@ -1,0 +1,168 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { defaultConnection } from '../shared/agent-connections.ts';
+import { generateTopicsWithAi, topicModelStatus, topicsFromModelText } from './topics-ai.ts';
+import { insightFromDistill, type TopicInsight } from '../src/topics/topic-generator.ts';
+import type { YouTubeDistillResult } from '../src/analytics/metrics-client.ts';
+
+const ENV = ['LINKREADER_CONNECTION_SETTINGS_FILE'];
+
+function fixture(configs: Record<string, unknown> | null, work: (deps: { fetcher: typeof fetch }) => Promise<void>) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruok-topics-ai-'));
+  const before = ENV.map(name => process.env[name]);
+  const file = path.join(dir, 'agent-connections.json');
+  process.env.LINKREADER_CONNECTION_SETTINGS_FILE = file;
+  if (configs) fs.writeFileSync(file, JSON.stringify(configs));
+  const deps = {
+    store: { read: async () => 'fixture-key', write: async () => {}, remove: async () => {} },
+    fetcher: (async () => Response.json({ error: { message: 'unexpected' } })) as unknown as typeof fetch,
+  };
+  return (async () => {
+    try {
+      await work({ fetcher: deps.fetcher });
+    } finally {
+      ENV.forEach((name, index) => {
+        const value = before[index];
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      });
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  })();
+}
+
+const kimiConfig = (patch: Record<string, unknown> = {}) => ({
+  kimi: { ...defaultConnection('kimi'), mode: 'api', enabled: true, connected: true, hasKey: true, model: 'kimi-k2', ...patch },
+});
+
+const distill = (): YouTubeDistillResult => ({
+  generatedAt: '2026-12-19T06:00:00.000Z',
+  limit: 15,
+  channels: [{
+    channelId: 'UC1', title: 'Theoretically Media', subscribers: 205000, videoCount: 429, sampled: 15,
+    medianViews: 60544, maxViews: 648536,
+    buckets: [{ id: 'long', label: '10 分钟以上', count: 10, medianViews: 63147, maxViews: 123596 }],
+    patterns: [], keywords: [{ word: 'ai', count: 13 }, { word: 'film', count: 6 }], topVideos: [], warnings: [],
+  }],
+  viral: [{
+    videoId: 'v1', title: 'The Most Insane AI Film', publishedAt: '2026-11-02', durationSec: 315,
+    views: 648536, likes: 5963, comments: 661, url: 'https://www.youtube.com/watch?v=v1',
+    channelId: 'UC1', channelTitle: 'Theoretically Media', bucketLabel: '10 分钟以上', viralMultiple: 10.71,
+  }],
+  warnings: [],
+});
+
+const insight = (): TopicInsight => {
+  const value = insightFromDistill(distill());
+  assert.ok(value);
+  return value;
+};
+
+test('模型连接状态：优先选已接通且选了模型的文字接入，未配置给出中文原因', async () => {
+  await fixture(null, async () => {
+    const none = topicModelStatus();
+    assert.equal(none.available, false);
+    assert.match(String(none.reason), /还没有接通可用的模型/);
+  });
+  // 已接通但模型仍是 default：不能生成，提示去选模型
+  await fixture({ codex: { ...defaultConnection('codex'), mode: 'api', enabled: true, connected: true, hasKey: true } }, async () => {
+    const missing = topicModelStatus();
+    assert.equal(missing.available, false);
+    assert.match(String(missing.reason), /选择模型/);
+  });
+  await fixture(kimiConfig(), async () => {
+    const ready = topicModelStatus();
+    assert.equal(ready.available, true);
+    assert.equal(ready.connectionId, 'kimi');
+    assert.equal(ready.name, 'Kimi');
+    assert.equal(ready.model, 'kimi-k2');
+  });
+});
+
+test('模型生成选题：把蒸馏摘要发给模型，返回 10 条带依据与原标题/链接的选题', async () => {
+  await fixture(kimiConfig(), async () => {
+    let received: { url: string; body: any } | null = null;
+    const topicsJson = {
+      topics: Array.from({ length: 10 }, (_, index) => ({
+        title: `AI 视频选题 ${index + 1}`,
+        hook: `开场钩子 ${index + 1}`,
+        outline: ['第一步', '第二步', '第三步'],
+        evidence: `参考对标爆款《The Most Insane AI Film》（${index + 1}）`,
+      })),
+    };
+    const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+      received = { url: String(input), body: JSON.parse(String(init?.body)) };
+      return Response.json({ choices: [{ message: { content: JSON.stringify(topicsJson) } }] });
+    }) as typeof fetch;
+    const result = await generateTopicsWithAi(
+      { keyword: 'AI 视频', platform: 'xiaohongshu', angle: 'checklist', insight: insight(), seed: 7 },
+      { store: { read: async () => 'fixture-key', write: async () => {}, remove: async () => {} }, fetcher },
+    );
+    assert.ok(received);
+    assert.match(received!.url, /\/chat\/completions$/);
+    assert.equal(received!.body.model, 'kimi-k2');
+    const prompt = String(received!.body.messages[0].content);
+    assert.match(prompt, /正好 10 条/);
+    assert.match(prompt, /The Most Insane AI Film/);
+    assert.match(prompt, /标题高频词：ai×13、film×6/);
+    assert.match(prompt, /AI 视频/);
+
+    assert.equal(result.topics.length, 10);
+    assert.equal(result.connection.name, 'Kimi');
+    assert.equal(result.connection.model, 'kimi-k2');
+    assert.ok(result.topics.every(topic => topic.id.startsWith('ai-7-') && topic.platform === 'xiaohongshu' && topic.angle === 'checklist'));
+    assert.equal(result.topics[0].duration, '45–60 秒');
+    assert.ok(result.topics.every(topic => topic.evidenceUrl === 'https://www.youtube.com/watch?v=v1'));
+  });
+});
+
+test('模型返回的 JSON 容错：代码围栏/数组根/缺依据时用本机依据补齐，坏内容报中文错误', () => {
+  const base = { keyword: 'AI 视频', platform: 'douyin' as const, angle: 'pitfall' as const, insight: insight(), seed: 3 };
+  const fenced = '```json\n' + JSON.stringify({
+    topics: [
+      { title: '只有标题的选题', hook: '', outline: '第一步\n第二步', evidence: '' },
+      { title: '只有标题的选题', hook: '重复标题应跳过', outline: [] },
+      { title: '引用别的爆款', evidence: '参考《不存在的爆款》的节奏' },
+    ],
+  }) + '\n```';
+  const topics = topicsFromModelText(fenced, base);
+  assert.equal(topics.length, 2);
+  assert.equal(topics[0].title, '只有标题的选题');
+  assert.deepEqual(topics[0].outline, ['第一步', '第二步']);
+  assert.match(String(topics[0].evidence), /参考对标爆款《The Most Insane AI Film》/);
+  assert.equal(topics[0].evidenceUrl, 'https://www.youtube.com/watch?v=v1');
+  assert.equal(topics[1].evidence, '参考《不存在的爆款》的节奏');
+
+  // 数组根也能解析；没有蒸馏依据时不编造依据
+  const arrayRoot = topicsFromModelText(JSON.stringify([{ title: '无依据选题', evidence: '' }]), { ...base, insight: null });
+  assert.equal(arrayRoot.length, 1);
+  assert.equal(arrayRoot[0].evidence, undefined);
+  assert.equal(arrayRoot[0].evidenceUrl, undefined);
+
+  // 指定爆款：缺依据时整批都引用它
+  const focused = topicsFromModelText(JSON.stringify([{ title: '同款一' }, { title: '同款二' }]), { ...base, focusVideoId: 'v1' });
+  assert.ok(focused.every(topic => /The Most Insane AI Film/.test(String(topic.evidence))));
+  assert.ok(focused.every(topic => topic.evidenceUrl === 'https://www.youtube.com/watch?v=v1'));
+
+  assert.throws(() => topicsFromModelText('完全不是 JSON', base), /不是有效的选题 JSON/);
+  assert.throws(() => topicsFromModelText(JSON.stringify({ topics: 'broken' }), base), /字段格式不正确/);
+  assert.throws(() => topicsFromModelText(JSON.stringify({ topics: [{ title: '  ' }] }), base), /没有返回可用的选题/);
+});
+
+test('未接通模型时生成直接报中文原因，参数不对也报中文错误', async () => {
+  await fixture(null, async () => {
+    await assert.rejects(
+      () => generateTopicsWithAi({ keyword: 'AI', platform: 'douyin', angle: 'checklist' }),
+      /还没有接通可用的模型/,
+    );
+  });
+  await fixture(kimiConfig(), async () => {
+    await assert.rejects(
+      () => generateTopicsWithAi({ keyword: 'AI', platform: 'kuaishou', angle: 'checklist' }),
+      /选题参数不正确/,
+    );
+  });
+});

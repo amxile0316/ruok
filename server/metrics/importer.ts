@@ -85,6 +85,8 @@ export type MetricRow = {
   extra?: Record<string, unknown> | null;
   source?: MetricsSource;
   collectedAt?: string;
+  /** 差值覆盖的天数：1 = 当天值；>1 = 断档后补采的区间增量。省略按 1。 */
+  spanDays?: number | string | null;
 };
 
 type CleanRow = {
@@ -100,6 +102,7 @@ type CleanRow = {
   extraJson: string | null;
   source: MetricsSource;
   collectedAt: string;
+  spanDays: number;
 };
 
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '');
@@ -113,6 +116,7 @@ function cleanRow(row: MetricRow, fallbackSource: MetricsSource): CleanRow {
   if (!platformWorkId) throw Error('缺少平台作品 ID，无法按天去重');
   const extra = row.extra && typeof row.extra === 'object' ? row.extra : null;
   const extraJson = extra && Object.keys(extra).length ? JSON.stringify(extra) : null;
+  const span = parseCount(row.spanDays);
   return {
     day,
     platform,
@@ -126,16 +130,17 @@ function cleanRow(row: MetricRow, fallbackSource: MetricsSource): CleanRow {
     extraJson,
     source: (['manual', 'csv', 'api'] as const).includes(row.source as MetricsSource) ? (row.source as MetricsSource) : fallbackSource,
     collectedAt: text(row.collectedAt) || new Date().toISOString(),
+    spanDays: span !== null && span > 1 ? span : 1,
   };
 }
 
 const UPSERT = `INSERT INTO metric_snapshots
-  (day, platform, platform_work_id, work_id, views, likes, comments, saves, shares, extra_json, source, collected_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  (day, platform, platform_work_id, work_id, views, likes, comments, saves, shares, extra_json, source, collected_at, span_days)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT (day, platform, platform_work_id) DO UPDATE SET
     work_id=excluded.work_id, views=excluded.views, likes=excluded.likes, comments=excluded.comments,
     saves=excluded.saves, shares=excluded.shares, extra_json=excluded.extra_json,
-    source=excluded.source, collected_at=excluded.collected_at`;
+    source=excluded.source, collected_at=excluded.collected_at, span_days=excluded.span_days`;
 
 /** 按 (day, platform, platform_work_id) 幂等写入；同批重复键以最后一条为准。 */
 export function upsertRows(rows: MetricRow[], source: MetricsSource = 'manual'): { inserted: number; updated: number } {
@@ -155,7 +160,7 @@ export function upsertRows(rows: MetricRow[], source: MetricsSource = 'manual'):
     for (const row of batch.values()) {
       if (find.get(row.day, row.platform, row.platformWorkId)) updated++;
       else inserted++;
-      write.run(row.day, row.platform, row.platformWorkId, row.workId, row.views, row.likes, row.comments, row.saves, row.shares, row.extraJson, row.source, row.collectedAt);
+      write.run(row.day, row.platform, row.platformWorkId, row.workId, row.views, row.likes, row.comments, row.saves, row.shares, row.extraJson, row.source, row.collectedAt, row.spanDays);
     }
     db.exec('COMMIT');
   } catch (error) {

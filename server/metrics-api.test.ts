@@ -71,7 +71,7 @@ test('运营数据 API 冒烟：导入 → 按天 → 单作品序列 → 导出
     assert.match(exported.headers.get('content-type') ?? '', /text\/csv/);
     const text = await exported.text();
     const lines = text.replace(/^\uFEFF/, '').trim().split('\n');
-    assert.equal(lines[0], 'day,platform,platform_work_id,work_id,views,likes,comments,saves,shares,extra_json,source,collected_at');
+    assert.equal(lines[0], 'day,platform,platform_work_id,work_id,views,likes,comments,saves,shares,extra_json,source,collected_at,span_days');
     assert.equal(lines.length, 4);
     assert.ok(text.includes('2026-12-02,bilibili,v-1,,12000,1234,60,210,18,'), text);
 

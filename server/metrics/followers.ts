@@ -14,26 +14,34 @@ export type FollowerWrite = {
   loss: number | null;
   source: MetricsSource;
   collectedAt?: string;
+  /** 差值覆盖的天数：1 = 当天涨粉；>1 = 断档后补采的区间涨粉。省略按 1。 */
+  spanDays?: number | null;
 };
 
 export function writeFollower(input: FollowerWrite) {
   const db = metricsDatabase();
   ensureMetricsSchema(db);
   const collectedAt = input.collectedAt || new Date().toISOString();
-  db.prepare(`INSERT INTO account_followers (day, platform, total, gain, loss, source, collected_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+  const spanDays = typeof input.spanDays === 'number' && Number.isFinite(input.spanDays) && input.spanDays > 1 ? Math.round(input.spanDays) : 1;
+  db.prepare(`INSERT INTO account_followers (day, platform, total, gain, loss, source, collected_at, span_days)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (day, platform) DO UPDATE SET
-      total=excluded.total, gain=excluded.gain, loss=excluded.loss, source=excluded.source, collected_at=excluded.collected_at`)
-    .run(input.day, input.platform, input.total, input.gain, input.loss, input.source, collectedAt);
-  return { day: input.day, platform: input.platform, total: input.total, gain: input.gain, loss: input.loss, source: input.source, collectedAt };
+      total=excluded.total, gain=excluded.gain, loss=excluded.loss, source=excluded.source, collected_at=excluded.collected_at, span_days=excluded.span_days`)
+    .run(input.day, input.platform, input.total, input.gain, input.loss, input.source, collectedAt, spanDays);
+  return { day: input.day, platform: input.platform, total: input.total, gain: input.gain, loss: input.loss, source: input.source, collectedAt, spanDays };
 }
 
-/** 日期早于 beforeDay 的最近一次粉丝总数：用来算当天涨粉；没有记录给 null，不拿 0 凑。 */
-export function previousFollowerTotal(platform: string, beforeDay: string | undefined): number | null {
+/** 日期早于 beforeDay 的最近一次粉丝记录：用来算涨粉与跨度；没有记录给 null，不拿 0 凑。 */
+export function previousFollower(platform: string, beforeDay: string | undefined): { day: string; total: number } | null {
   const db = metricsDatabase();
   ensureMetricsSchema(db);
   const row = db
-    .prepare(`SELECT total FROM account_followers WHERE platform=?${beforeDay ? ' AND day<?' : ''} ORDER BY day DESC LIMIT 1`)
-    .get(...(beforeDay ? [platform, beforeDay] : [platform])) as { total?: number | null } | undefined;
-  return typeof row?.total === 'number' ? row.total : null;
+    .prepare(`SELECT day, total FROM account_followers WHERE platform=?${beforeDay ? ' AND day<?' : ''} ORDER BY day DESC LIMIT 1`)
+    .get(...(beforeDay ? [platform, beforeDay] : [platform])) as { day?: unknown; total?: unknown } | undefined;
+  if (!row || typeof row.total !== 'number' || typeof row.day !== 'string') return null;
+  return { day: row.day, total: row.total };
+}
+
+export function previousFollowerTotal(platform: string, beforeDay: string | undefined): number | null {
+  return previousFollower(platform, beforeDay)?.total ?? null;
 }

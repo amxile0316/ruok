@@ -3,14 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Check, Copy, Lightbulb, PenLine, RefreshCw, Sparkles, Trash2, TrendingUp } from 'lucide-react'
 import { TOPIC_ANGLES, TOPIC_PLATFORMS, generateTopics, insightFromDistill, type Topic, type TopicAngle, type TopicPlatform } from './topic-generator'
+import { fetchTopicModelStatus, generateTopicsWithModel, type TopicModelStatus } from './topic-ai-client'
 import { copyText } from '@/workspace/clipboard'
 import { takeTopicsHandoff, topicSource, writePublishHandoff, type TopicsHandoff } from '@/workspace/handoff'
-import { loadDistillResult, type StoredDistill } from '@/analytics/distill-store'
+import { loadDistillHistory, type StoredDistill } from '@/analytics/distill-store'
 import './topics.css'
 
 const SAVED_KEY = 'ruok-topic-basket'
 
-type SavedTopic = Pick<Topic, 'id' | 'title' | 'hook' | 'angle' | 'platform'> & { readonly savedAt: number; readonly evidence?: string }
+type SavedTopic = Pick<Topic, 'id' | 'title' | 'hook' | 'angle' | 'platform'> & { readonly savedAt: number; readonly evidence?: string; readonly evidenceUrl?: string }
 type TrendSourceOption = { readonly id: string; readonly name: string; readonly note: string }
 type TrendItem = { readonly title: string; readonly link?: string; readonly publishedAt?: string }
 type TrendResponse = { ok?: boolean; error?: string; source?: { name: string }; fetchedAt?: string; cached?: boolean; items?: TrendItem[] }
@@ -29,7 +30,7 @@ function loadSaved(): SavedTopic[] {
 }
 
 /** 选题 → 文案发布: the draft carries title, hook and outline, so the writer starts from the chosen topic. */
-type HandoffTopic = Pick<Topic, 'title' | 'hook' | 'platform' | 'angle'> & {readonly outline?: readonly string[]; readonly evidence?: string}
+type HandoffTopic = Pick<Topic, 'title' | 'hook' | 'platform' | 'angle'> & {readonly outline?: readonly string[]; readonly evidence?: string; readonly evidenceUrl?: string}
 
 const fmtInsightViews = (value: number | null) => (value === null ? '—' : value >= 10000 ? `${(value / 10000).toFixed(1)} 万` : value.toLocaleString('zh-CN'))
 
@@ -43,8 +44,13 @@ export default function TopicsPage() {
   const [saved, setSaved] = useState<SavedTopic[]>([])
   const [notice, setNotice] = useState('')
   const [origin, setOrigin] = useState<TopicsHandoff | null>(null)
-  const [distill, setDistill] = useState<StoredDistill | null>(() => loadDistillResult())
-  const [useInsight, setUseInsight] = useState(() => loadDistillResult() !== null)
+  const [history, setHistory] = useState<StoredDistill[]>(() => loadDistillHistory())
+  const [distillSavedAt, setDistillSavedAt] = useState<number>(() => loadDistillHistory()[0]?.savedAt ?? 0)
+  const [useInsight, setUseInsight] = useState(() => loadDistillHistory().length > 0)
+  const [focusVideoId, setFocusVideoId] = useState('')
+  const [modelStatus, setModelStatus] = useState<TopicModelStatus | null>(null)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiNote, setAiNote] = useState('')
   const [trendSources, setTrendSources] = useState<TrendSourceOption[]>([])
   const [trendSourceId, setTrendSourceId] = useState('')
   const [trendItems, setTrendItems] = useState<TrendItem[]>([])
@@ -69,16 +75,26 @@ export default function TopicsPage() {
   useEffect(() => {
     try { window.localStorage.setItem(SAVED_KEY, JSON.stringify(saved)) } catch { /* a full disk only costs the basket */ }
   }, [saved])
+  useEffect(() => {
+    let alive = true
+    void fetchTopicModelStatus().then(status => { if (alive) setModelStatus(status) })
+    return () => { alive = false }
+  }, [])
 
   const flash = useCallback((text: string) => {
     setNotice(text)
     window.setTimeout(() => setNotice(''), 1600)
   }, [])
 
+  const distill = useMemo(
+    () => history.find(item => item.savedAt === distillSavedAt) ?? history[0] ?? null,
+    [history, distillSavedAt],
+  )
   const fullInsight = useMemo(() => (distill ? insightFromDistill(distill.result) : null), [distill])
   const activeInsight = useInsight ? fullInsight : null
 
   const generate = (nextSeed = seed) => {
+    setFocusVideoId('')
     setBatch(generateTopics(keyword, platform, angle, nextSeed, activeInsight))
     setSeed(nextSeed)
   }
@@ -87,14 +103,78 @@ export default function TopicsPage() {
   const toggleInsight = () => {
     const next = !useInsight
     setUseInsight(next)
+    setFocusVideoId('')
     setBatch(generateTopics(keyword, platform, angle, seed, next ? fullInsight : null))
   }
 
   const refreshDistill = () => {
-    const latest = loadDistillResult()
-    setDistill(latest)
-    if (latest) setUseInsight(true)
-    flash(latest ? '已读取最新对标蒸馏' : '本机还没有对标蒸馏结果')
+    const latest = loadDistillHistory()
+    setHistory(latest)
+    setDistillSavedAt(latest[0]?.savedAt ?? 0)
+    setFocusVideoId('')
+    if (latest.length) setUseInsight(true)
+    flash(latest.length ? '已读取最近多次对标蒸馏' : '本机还没有对标蒸馏结果')
+  }
+
+  /** 在历史蒸馏之间切换：换依据后立即按当前条件重算这一批。 */
+  const chooseDistill = (savedAt: number) => {
+    setDistillSavedAt(savedAt)
+    setFocusVideoId('')
+    const picked = history.find(item => item.savedAt === savedAt)
+    if (!picked) return
+    const insight = insightFromDistill(picked.result)
+    setUseInsight(true)
+    setBatch(generateTopics(keyword, platform, angle, seed, insight))
+    flash(`已切换到 ${new Date(picked.savedAt).toLocaleDateString('zh-CN')} 的对标蒸馏`)
+  }
+
+  /** 爆款条目一键「用这条出同款选题」：整批选题都引用这条原视频作依据，关键词为空时用视频标题。 */
+  const generateFromViral = (video: { readonly videoId: string; readonly title: string }) => {
+    if (!fullInsight) return flash('当前没有对标依据')
+    const nextKeyword = keyword.trim() || video.title
+    if (!keyword.trim()) setKeyword(nextKeyword)
+    setUseInsight(true)
+    setFocusVideoId(video.videoId)
+    const nextSeed = seed + 1
+    setSeed(nextSeed)
+    setBatch(generateTopics(nextKeyword, platform, angle, nextSeed, fullInsight, { focusVideoId: video.videoId }))
+    flash(`已按爆款《${video.title}》生成同款选题（整批引用它作依据）`)
+  }
+
+  /** 模型生成 10 条带依据选题；没有可用模型或调用失败时回落到本机规则生成。 */
+  const generateWithModel = async () => {
+    if (aiBusy) return
+    setAiBusy(true)
+    setAiNote('')
+    const fallback = () => {
+      const nextSeed = seed + 1
+      setSeed(nextSeed)
+      setBatch(generateTopics(keyword, platform, angle, nextSeed, activeInsight))
+      setFocusVideoId('')
+    }
+    try {
+      const status = await fetchTopicModelStatus()
+      setModelStatus(status)
+      if (!status.available) {
+        setAiNote(`${status.reason ?? '还没有接通模型'}；已用本机规则生成兜底。`)
+        fallback()
+        flash('未接通模型，已用规则生成兜底')
+        return
+      }
+      const result = await generateTopicsWithModel({ keyword, platform, angle, insight: activeInsight })
+      setFocusVideoId('')
+      setBatch(result.topics)
+      const who = result.connection?.name ? `${result.connection.name}${result.connection.model ? ` · ${result.connection.model}` : ''}` : '模型'
+      setAiNote(`已用 ${who} 生成 ${result.topics.length} 条带依据选题`)
+      flash(`模型生成 ${result.topics.length} 条选题`)
+    } catch (failure) {
+      const message = failure instanceof Error ? failure.message : String(failure)
+      setAiNote(`模型生成失败：${message}；已用本机规则生成兜底。`)
+      fallback()
+      flash('模型生成失败，已用规则兜底')
+    } finally {
+      setAiBusy(false)
+    }
   }
 
   /** 热点取词只拿公开 RSS 的标题，填进关键词由人决定要不要用。 */
@@ -136,7 +216,16 @@ export default function TopicsPage() {
   const keep = (topic: Topic) => {
     setSaved(current => current.some(item => item.title === topic.title)
       ? current
-      : [{ id: topic.id, title: topic.title, hook: topic.hook, angle: topic.angle, platform: topic.platform, savedAt: Date.now(), ...(topic.evidence ? { evidence: topic.evidence } : {}) }, ...current].slice(0, 60))
+      : [{
+        id: topic.id,
+        title: topic.title,
+        hook: topic.hook,
+        angle: topic.angle,
+        platform: topic.platform,
+        savedAt: Date.now(),
+        ...(topic.evidence ? { evidence: topic.evidence } : {}),
+        ...(topic.evidenceUrl ? { evidenceUrl: topic.evidenceUrl } : {}),
+      }, ...current].slice(0, 60))
     flash('已存进选题篮')
   }
 
@@ -152,7 +241,7 @@ export default function TopicsPage() {
       <div>
         <p className="topics-kicker">选题 · 本机规则</p>
         <h1>智能选题</h1>
-        <p className="topics-lede">给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲。选题在本机按规则生成，不调用模型；「热点取词」只读取公开 RSS 的标题来填关键词；还可以带入最近一次 YouTube 对标蒸馏的真实爆款数据作为依据。不写稿、不发布。</p>
+        <p className="topics-lede">给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲。默认在本机按规则生成、不调用模型；接通模型 API 后也可以让模型参考对标蒸馏生成 10 条带依据选题，未接通时自动回落到规则生成。「热点取词」只读取公开 RSS 的标题来填关键词；还可以带入最近多次 YouTube 对标蒸馏的真实爆款数据作为依据（附原视频链接）。不写稿、不发布。</p>
       </div>
       <Link className="topics-ghost" to="/">返回首页</Link>
     </header>
@@ -189,7 +278,7 @@ export default function TopicsPage() {
 
         <h2>对标依据（YouTube 蒸馏）</h2>
         <div className="topics-insight">
-          {!distill && <p className="topics-hint">还没有对标数据：先到 <Link className="topics-inline-link" to="/analytics?view=analysis">运营分析 → YouTube 对标频道蒸馏</Link> 跑一次，结果会自动保存在这里。</p>}
+          {!distill && <p className="topics-hint">还没有对标数据：先到 <Link className="topics-inline-link" to="/analytics?view=analysis">运营分析 → YouTube 对标频道蒸馏</Link> 跑一次，结果会自动保存在这里，最近 5 次都能在下面切换。</p>}
           {distill && (
             <>
               <div className="topics-insight__row">
@@ -198,13 +287,29 @@ export default function TopicsPage() {
                   <input type="checkbox" checked={useInsight} onChange={toggleInsight} />带入选题
                 </label>
               </div>
-              <p className="topics-hint">勾选后每条选题会附「对标依据」（爆款数据、时长档位与高频词），不改标题规则；取消勾选则按纯规则生成。</p>
+              {history.length > 1 && (
+                <label className="topics-field topics-insight__switch">
+                  <span>切换蒸馏记录（本机保留最近 {history.length} 次）</span>
+                  <select value={String(distill.savedAt)} onChange={event => chooseDistill(Number(event.target.value))}>
+                    {history.map(item => (
+                      <option key={item.savedAt} value={item.savedAt}>
+                        {new Date(item.savedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {insightFromDistill(item.result)?.source ?? '蒸馏结果'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+                    <p className="topics-hint">勾选后每条选题会附「对标依据」（按当前关键词匹配爆款并附原视频链接，不改标题规则）；取消勾选则按纯规则生成。</p>
               {fullInsight && fullInsight.viral.length > 0 && (
                 <ul className="topics-insight__viral">
-                  {fullInsight.viral.slice(0, 3).map(video => (
-                    <li key={video.title}>
+                  {fullInsight.viral.slice(0, 5).map(video => (
+                    <li key={video.videoId || video.title}>
                       <span>{video.title}</span>
                       <em>{video.channelTitle} · {fmtInsightViews(video.views)} 播放{video.viralMultiple !== null ? ` · ×${video.viralMultiple}` : ''}</em>
+                      <div className="topics-insight__viral-actions">
+                        {video.url && <a className="topics-inline-link" href={video.url} target="_blank" rel="noopener noreferrer">原视频</a>}
+                        <button type="button" className="topics-btn topics-btn--small" onClick={() => generateFromViral(video)}>用这条出同款选题</button>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -216,6 +321,9 @@ export default function TopicsPage() {
                     <button key={item.word} type="button" className="topics-chip" onClick={() => { setKeyword(item.word); flash(`已填入关键词：${item.word}`) }}>{item.word} ×{item.count}</button>
                   ))}
                 </div>
+              )}
+              {focusVideoId && (
+                <p className="topics-note">当前整批选题引用指定爆款：{fullInsight?.viral.find(video => video.videoId === focusVideoId)?.title ?? focusVideoId}（点「重新生成一批」可恢复轮流引用）</p>
               )}
               <div className="topics-insight__actions">
                 <button type="button" className="topics-btn" onClick={refreshDistill}>刷新对标数据</button>
@@ -240,7 +348,18 @@ export default function TopicsPage() {
         <div className="topics-actions">
           <button type="button" className="topics-go" onClick={() => generate(seed + 1)}><Sparkles size={15} aria-hidden="true" />生成一批选题</button>
           <button type="button" className="topics-btn" onClick={() => generate(seed + 1)}><RefreshCw size={14} aria-hidden="true" />换一批</button>
+          <button type="button" className="topics-btn topics-btn--ai" disabled={aiBusy} onClick={() => { void generateWithModel() }}>
+            <Sparkles size={14} aria-hidden="true" />{aiBusy ? '模型生成中…' : '用模型生成 10 条'}
+          </button>
         </div>
+        <p className="topics-hint">
+          {modelStatus === null
+            ? '正在检查模型连接…未配置模型时规则生成照常可用。'
+            : modelStatus.available
+              ? `模型生成已就绪：${modelStatus.name ?? '模型 API'}${modelStatus.model ? ` · ${modelStatus.model}` : ''}；生成 10 条带对标依据选题，失败会回落到规则生成。`
+              : `模型生成暂不可用：${modelStatus.reason ?? '还没有接通模型'}；不配置也能用上面的规则生成。`}
+        </p>
+        {aiNote && <p className="topics-note" role="status">{aiNote}</p>}
         <p className="topics-hint">同一关键词换一批会给不同的标题骨架；满意的那条存进选题篮，点「去写稿」会带着标题、钩子和大纲进入文案发布。</p>
       </section>
 
@@ -258,7 +377,12 @@ export default function TopicsPage() {
             </div>
             <h3>{topic.title}</h3>
             <p className="topics-hook"><Lightbulb size={13} aria-hidden="true" />{topic.hook}</p>
-            {topic.evidence && <p className="topics-evidence"><TrendingUp size={13} aria-hidden="true" />对标依据：{topic.evidence}</p>}
+            {topic.evidence && (
+              <p className="topics-evidence">
+                <TrendingUp size={13} aria-hidden="true" />对标依据：{topic.evidence}
+                {topic.evidenceUrl && <> <a className="topics-inline-link" href={topic.evidenceUrl} target="_blank" rel="noopener noreferrer">看原视频</a></>}
+              </p>
+            )}
             <ol className="topics-outline">{topic.outline.map((line, lineIndex) => <li key={lineIndex}>{line}</li>)}</ol>
             <div className="topics-card__actions">
               <button type="button" className="topics-btn" onClick={() => { void copyText(topic.title).then(ok => flash(ok ? '已复制标题' : '复制失败，请手动选择')) }}><Copy size={13} aria-hidden="true" />复制标题</button>

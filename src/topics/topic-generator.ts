@@ -11,6 +11,8 @@ export type TopicInsight = {
   readonly source: string
   readonly channels: readonly string[]
   readonly viral: readonly {
+    readonly videoId: string
+    readonly url: string
     readonly title: string
     readonly channelTitle: string
     readonly views: number | null
@@ -33,6 +35,8 @@ export type Topic = {
   readonly duration: string
   /** 这条选题引用的对标数据依据；没有参考蒸馏时省略。 */
   readonly evidence?: string
+  /** 依据对应的原视频链接（来自对标爆款榜），选题卡上直接可点。 */
+  readonly evidenceUrl?: string
 }
 
 export const TOPIC_PLATFORMS: readonly { readonly id: TopicPlatform; readonly name: string; readonly note: string }[] = [
@@ -56,6 +60,9 @@ const DURATIONS: Readonly<Record<TopicPlatform, string>> = {
   shipinhao: '60–90 秒',
   bilibili: '3–5 分钟',
 }
+
+/** 各平台建议时长：模型生成的选题也按同一套口径填。 */
+export const topicDuration = (platform: TopicPlatform): string => DURATIONS[platform]
 
 const ANGLE_WORDS: Readonly<Record<TopicAngle, readonly string[]>> = {
   checklist: ['清单', '步骤', '检查表', '方法'],
@@ -137,6 +144,8 @@ export function insightFromDistill(result: YouTubeDistillResult): TopicInsight |
   const channels = result.channels
   const sampled = channels.reduce((sum, channel) => sum + (channel.sampled || 0), 0)
   const viral = result.viral.slice(0, 10).map(video => ({
+    videoId: video.videoId,
+    url: video.url,
     title: video.title,
     channelTitle: video.channelTitle,
     views: video.views,
@@ -174,10 +183,43 @@ export function insightFromDistill(result: YouTubeDistillResult): TopicInsight |
   }
 }
 
-/** 每条选题按序轮流引用爆款榜里的真实数据，避免整批都用同一条依据。 */
-function evidenceFor(insight: TopicInsight, index: number): string {
+/** 按当前关键词给爆款榜排序：标题命中关键词/词的排前面，命中的才算匹配，没命中保持原顺序。 */
+export function matchViralVideos(insight: TopicInsight, keyword: string, focusVideoId?: string) {
+  const focus = focusVideoId ? insight.viral.find(video => video.videoId === focusVideoId) ?? null : null
+  if (focus) return [focus, ...insight.viral.filter(video => video.videoId !== focus.videoId)]
+  const key = keyword.trim().toLowerCase()
+  if (!key || !insight.viral.length) return insight.viral
+  const tokens = key.split(/[\s,，、|｜/]+/).map(token => token.trim()).filter(token => token.length >= 2)
+  const scored = insight.viral.map((video, index) => {
+    const title = video.title.toLowerCase()
+    const channel = video.channelTitle.toLowerCase()
+    let score = title.includes(key) ? 3 : 0
+    for (const token of tokens) {
+      if (title.includes(token)) score += 1
+      else if (token !== key && channel.includes(token)) score += 0.5
+    }
+    return {video, score, index}
+  })
+  const matched = scored.filter(item => item.score > 0).sort((a, b) => b.score - a.score || a.index - b.index).map(item => item.video)
+  if (!matched.length) return insight.viral
+  return [...matched, ...scored.filter(item => item.score === 0).map(item => item.video)]
+}
+
+/**
+ * 一条选题的对标依据：优先用「指定爆款」（一键用这条出同款），否则按关键词匹配后轮流引用爆款榜里的真实数据。
+ * 返回文字依据与对应原视频链接；没有爆款时也尽量给出档位/高频词依据。
+ */
+export function pickEvidence(
+  insight: TopicInsight | null,
+  index: number,
+  keyword = '',
+  focusVideoId?: string,
+): {text: string; url?: string} {
+  if (!insight) return {text: ''}
+  const focus = focusVideoId ? insight.viral.find(video => video.videoId === focusVideoId) ?? null : null
+  const ordered = matchViralVideos(insight, keyword, focusVideoId)
+  const video = focus ?? (ordered.length ? ordered[index % ordered.length] : null)
   const parts: string[] = []
-  const video = insight.viral.length ? insight.viral[index % insight.viral.length] : null
   if (video) {
     const multiple = video.viralMultiple !== null ? `，中位数的 ${video.viralMultiple} 倍` : ''
     parts.push(`参考对标爆款《${video.title}》（${video.channelTitle}，${compactViews(video.views)} 播放${multiple}）`)
@@ -187,10 +229,22 @@ function evidenceFor(insight: TopicInsight, index: number): string {
   }
   const top = insight.keywords.slice(0, 3)
   if (top.length) parts.push(`对标高频词：${top.map(item => `${item.word}×${item.count}`).join('、')}`)
-  return parts.join('；')
+  return {text: parts.join('；'), ...(video ? {url: video.url} : {})}
 }
 
-export function generateTopics(keyword: string, platform: TopicPlatform, angle: TopicAngle, seed: number, insight: TopicInsight | null = null): Topic[] {
+export type GenerateTopicsOptions = {
+  /** 指定某一爆款原视频：整批选题都引用它（「用这条出同款选题」）。 */
+  readonly focusVideoId?: string
+}
+
+export function generateTopics(
+  keyword: string,
+  platform: TopicPlatform,
+  angle: TopicAngle,
+  seed: number,
+  insight: TopicInsight | null = null,
+  options: GenerateTopicsOptions = {},
+): Topic[] {
   const key = keyword.trim() || '这个主题'
   const next = random(seed + 17)
   const patterns = TITLE_PATTERNS[platform]
@@ -206,7 +260,7 @@ export function generateTopics(keyword: string, platform: TopicPlatform, angle: 
     const title = pattern(key, count, pick(words, next), step, step2, next)
     if (used.has(title)) continue
     used.add(title)
-    const evidence = insight ? evidenceFor(insight, index) : ''
+    const evidence = insight ? pickEvidence(insight, index, keyword, options.focusVideoId) : {text: ''}
     topics.push({
       id: `${seed}-${index}-${platform}-${angle}`,
       title,
@@ -215,7 +269,8 @@ export function generateTopics(keyword: string, platform: TopicPlatform, angle: 
       angle,
       platform,
       duration: DURATIONS[platform],
-      ...(evidence ? {evidence} : {}),
+      ...(evidence.text ? {evidence: evidence.text} : {}),
+      ...(evidence.url ? {evidenceUrl: evidence.url} : {}),
     })
   }
   return topics

@@ -18,10 +18,12 @@ export type Snapshot = {
   extra: Record<string, unknown> | null
   source: string
   collectedAt: string
+  /** 增量覆盖的天数：1 = 当天值；>1 = 断档后补采的区间增量。 */
+  spanDays?: number
 }
 
 /** 服务端 GET /api/metrics/followers 的一个点。 */
-export type FollowerPoint = {day: string; platform: string; total: number | null; gain: number | null; loss: number | null}
+export type FollowerPoint = {day: string; platform: string; total: number | null; gain: number | null; loss: number | null; spanDays?: number}
 
 /** 可注入的 fetch：测试用桩替换，浏览器里用全局 fetch。 */
 export type FetchLike = (input: string, init?: {cache?: RequestCache; method?: string; headers?: Record<string, string>; body?: string}) => Promise<{ok: boolean; json(): Promise<unknown>}>
@@ -58,7 +60,9 @@ export function workFromSnapshot(row: Snapshot): Work {
     follows: extraNumber(row.extra, 'follows'),
     ...(row.collectedAt ? {metricsCapturedAt: row.collectedAt} : {}),
     metricsSource: 'api',
-    ...(row.extra ? {extra: numericExtra(row.extra)} : {}),
+    ...(row.extra || (row.spanDays ?? 1) > 1
+      ? {extra: {...(row.extra ? numericExtra(row.extra) : {}), ...((row.spanDays ?? 1) > 1 ? {spanDays: row.spanDays!} : {})}}
+      : {}),
   }
 }
 
@@ -123,6 +127,8 @@ export type BoardHealth = {
   daysSinceLastData: number | null
   /** 每个平台最近一天，按断档天数从大到小 */
   platformFreshness: BoardPlatformFreshness[]
+  /** 区间内包含「区间增量」（漏采跨天后补采）的日期，按日期升序 */
+  intervalDays?: {day: string; spanDays: number}[]
 }
 
 /** 服务端 GET /api/metrics/board 的返回结构，字段名以 server/metrics-board.ts 为准。 */
@@ -158,7 +164,7 @@ export async function saveFollowers(input: FollowerInput, fetchImpl: FetchLike =
 }
 
 /** 采集结果里每条作品的回执，note 说明「为什么这天没有增量」（首次采集 / 平台不公开播放 / 累计回退）。 */
-export type CollectWork = {platformWorkId: string; title: string; day: string; views: number | null; viewsTotal: number | null; note: string}
+export type CollectWork = {platformWorkId: string; title: string; day: string; views: number | null; viewsTotal: number | null; note: string; spanDays?: number}
 
 /** 一次平台采集的结果：字段名以 server/metrics/collect.ts 的 CollectResult 为准。 */
 export type CollectResult = {
@@ -169,7 +175,7 @@ export type CollectResult = {
   updated: number
   works: CollectWork[]
   warnings: string[]
-  followers: {total: number; gain: number | null} | null
+  followers: {total: number; gain: number | null; spanDays?: number} | null
 }
 
 /** 打开小红书登录窗口扫码；返回是否登录成功与中文提示。 */

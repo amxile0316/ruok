@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { closeMetricsDatabase } from './metrics/db.ts';
+import { closeMetricsDatabase, metricsDatabase } from './metrics/db.ts';
 import { upsertRows } from './metrics/importer.ts';
 import { buildBoard, shiftDay, todayLocal } from './metrics-board.ts';
 import { standardApi } from './standard/api.ts';
@@ -54,7 +54,7 @@ test('空库：卡片全 0、环比 null、趋势与空白天数全 null', () =>
     assert.deepEqual(board.topWorks, []);
     assert.deepEqual(board.health, {
       staleWorks: 0, titleFallbackWorks: 0, lastCollectedAt: null, emptyDays: 7,
-      lastDataDay: null, daysSinceLastData: null, platformFreshness: [],
+      lastDataDay: null, daysSinceLastData: null, platformFreshness: [], intervalDays: [],
     });
   } finally {
     f.done();
@@ -222,6 +222,30 @@ test('采集断档：最近数据日、断档天数与各平台新鲜度按今�
     assert.equal(fresh.health.lastDataDay, '2026-12-13');
     assert.equal(fresh.health.daysSinceLastData, 0);
     assert.deepEqual(fresh.health.platformFreshness, [{ platform: 'xiaohongshu', platformName: '小红书', lastDay: '2026-12-13', daysSince: 0 }]);
+  } finally {
+    f.done();
+  }
+});
+
+test('区间增量：跨天补采的行按 span_days 标进 health.intervalDays，数值保留但不算普通单日', () => {
+  const f = fixture();
+  try {
+    upsertRows([
+      // 漏采 3 天后补采：这行差额是 3 天的区间增量
+      note({ day: '2026-12-10', platformWorkId: 'note-1', views: 900, likes: 90, spanDays: 3 }),
+      note({ day: '2026-12-11', platformWorkId: 'note-2', views: 100, likes: 10 }),
+    ], 'csv');
+    const board = buildBoard({ days: 5, today: '2026-12-13' });
+    assert.deepEqual(board.health.intervalDays, [{ day: '2026-12-10', spanDays: 3 }]);
+    // 数值仍在趋势与卡片里，但界面会按 intervalDays 标成区间增量
+    assert.equal(board.trend.find(point => point.day === '2026-12-10')?.views, 900);
+    assert.equal(board.cards.views.value, 1000);
+
+    // 粉丝跨天补采也记区间增量：gain 仍参与涨粉合计，同一天标出来
+    metricsDatabase().prepare(`INSERT INTO account_followers (day, platform, total, gain, loss, source, collected_at, span_days) VALUES ('2026-12-12', 'bilibili', 1500, 300, NULL, 'api', '2026-12-12T01:00:00.000Z', 4)`).run();
+    const withFollowers = buildBoard({ days: 5, today: '2026-12-13', platform: 'B 站' });
+    assert.deepEqual(withFollowers.health.intervalDays, [{ day: '2026-12-12', spanDays: 4 }]);
+    assert.equal(withFollowers.cards.follows.value, 300);
   } finally {
     f.done();
   }

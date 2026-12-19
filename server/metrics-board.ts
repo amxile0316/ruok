@@ -34,6 +34,7 @@ export type BoardWork = {
   day: string;
 };
 export type BoardPlatformFreshness = { platform: string; platformName: string; lastDay: string; daysSince: number };
+export type BoardIntervalDay = { day: string; spanDays: number };
 export type BoardHealth = {
   staleWorks: number;
   titleFallbackWorks: number;
@@ -45,6 +46,8 @@ export type BoardHealth = {
   daysSinceLastData: number | null;
   /** 每个出现过数据的平台最近一天，按断档天数从大到小排；用于提醒哪个平台该补采。 */
   platformFreshness: BoardPlatformFreshness[];
+  /** 区间内包含「区间增量」的日期（漏采跨天后补采的差值），按日期升序；界面据此提示趋势被抬高。 */
+  intervalDays: BoardIntervalDay[];
 };
 export type Board = {
   range: { from: string; to: string; days: number };
@@ -100,6 +103,8 @@ type Row = {
   /** 采集器写进 extra_json 的标题；手动录入没有，为 null。 */
   title: string | null;
   collectedAt: string;
+  /** 增量覆盖的天数：1 = 当天值；>1 = 漏采后补采的区间增量。 */
+  spanDays: number;
 };
 
 const extraObject = (raw: unknown): Record<string, unknown> => {
@@ -132,6 +137,10 @@ const rowOf = (raw: Record<string, unknown>): Row => {
     follows: finite(extra.follows),
     title: typeof extra.title === 'string' && extra.title.trim() ? extra.title.trim() : null,
     collectedAt: typeof raw.collected_at === 'string' ? raw.collected_at : '',
+    spanDays: (() => {
+      const span = finite(raw.span_days) ?? finite(extra.spanDays) ?? 1;
+      return span > 1 ? Math.round(span) : 1;
+    })(),
   };
 };
 
@@ -156,7 +165,7 @@ const platformName = (platform: string) => PLATFORM_NAME_BY_ID[platform as Platf
 
 const titleOf = (platformWorkId: string) => (platformWorkId.startsWith('title:') ? platformWorkId.slice(6) : platformWorkId);
 
-const SELECT = `SELECT day, platform, platform_work_id, views, likes, comments, saves, shares, extra_json, collected_at FROM metric_snapshots`;
+const SELECT = `SELECT day, platform, platform_work_id, views, likes, comments, saves, shares, extra_json, collected_at, span_days FROM metric_snapshots`;
 
 export function buildBoard(filters: BoardFilters = {}): Board {
   const days = parseBoardDays(filters.days);
@@ -181,15 +190,19 @@ export function buildBoard(filters: BoardFilters = {}): Board {
   // 表里没有记录时回退到快照里的 extra.follows（手动/CSV 按作品填的涨粉）。
   const followerRows = db
     .prepare(
-      `SELECT day, gain FROM account_followers WHERE day >= ? AND day <= ? AND gain IS NOT NULL${platform ? ' AND platform = ?' : ''}`,
+      `SELECT day, gain, span_days FROM account_followers WHERE day >= ? AND day <= ? AND gain IS NOT NULL${platform ? ' AND platform = ?' : ''}`,
     )
-    .all(...(platform ? [previousFrom, to, platform] : [previousFrom, to])) as { day: string; gain: number | null }[];
-  const followerByDay = new Map<string, number>();
-  for (const row of followerRows) followerByDay.set(row.day, (followerByDay.get(row.day) ?? 0) + (row.gain ?? 0));
+    .all(...(platform ? [previousFrom, to, platform] : [previousFrom, to])) as { day: string; gain: number | null; span_days: number | null }[];
+  const followerByDay = new Map<string, { gain: number; spanDays: number }>();
+  for (const row of followerRows) {
+    const seen = followerByDay.get(row.day);
+    const spanDays = typeof row.span_days === 'number' && row.span_days > 1 ? Math.round(row.span_days) : 1;
+    followerByDay.set(row.day, { gain: (seen?.gain ?? 0) + (row.gain ?? 0), spanDays: Math.max(seen?.spanDays ?? 1, spanDays) });
+  }
   const useFollowerTable = followerByDay.size > 0;
   const followsInRange = (list: Row[], start: string, end: string) => {
     if (!useFollowerTable) return total(list.map(row => row.follows));
-    const values = [...followerByDay].filter(([day]) => day >= start && day <= end).map(([, gain]) => gain);
+    const values = [...followerByDay].filter(([day]) => day >= start && day <= end).map(([, entry]) => entry.gain);
     return values.length ? values.reduce((sum, gain) => sum + gain, 0) : null;
   };
 
@@ -215,7 +228,7 @@ export function buildBoard(filters: BoardFilters = {}): Board {
       day,
       views: total(list.map(row => row.views)),
       interaction: total(list.map(interactionOf)),
-      follows: useFollowerTable ? (followerByDay.get(day) ?? null) : total(list.map(row => row.follows)),
+      follows: useFollowerTable ? (followerByDay.get(day)?.gain ?? null) : total(list.map(row => row.follows)),
     });
   }
 
@@ -276,6 +289,18 @@ export function buildBoard(filters: BoardFilters = {}): Board {
     .map(([id, lastDay]) => ({ platform: id, platformName: platformName(id), lastDay, daysSince: Math.max(0, dayGap(to, lastDay)) }))
     .sort((a, b) => b.daysSince - a.daysSince || a.platformName.localeCompare(b.platformName, 'zh-Hans-CN'));
   const lastDataDay = platformFreshness.reduce<string | null>((latest, row) => (!latest || row.lastDay > latest ? row.lastDay : latest), null);
+  // 区间增量：当前周期里那些跨了多天才补采出来的差值（快照 span_days > 1 或粉丝 span_days > 1），
+  // 数值仍在趋势里，但界面必须标出来，免得被当成单日新增去比较。
+  const intervalByDay = new Map<string, number>();
+  for (const row of current) {
+    if (row.spanDays > 1) intervalByDay.set(row.day, Math.max(intervalByDay.get(row.day) ?? 1, row.spanDays));
+  }
+  for (const [day, entry] of followerByDay) {
+    if (entry.spanDays > 1 && day >= from && day <= to) intervalByDay.set(day, Math.max(intervalByDay.get(day) ?? 1, entry.spanDays));
+  }
+  const intervalDays = [...intervalByDay]
+    .map(([day, spanDays]) => ({ day, spanDays }))
+    .sort((a, b) => a.day.localeCompare(b.day));
   const health: BoardHealth = {
     staleWorks: healthRows.filter(row => dayGap(to, row.last_day) > BOARD_STALE_DAYS).length,
     titleFallbackWorks: healthRows.filter(row => String(row.platform_work_id).startsWith('title:')).length,
@@ -284,6 +309,7 @@ export function buildBoard(filters: BoardFilters = {}): Board {
     lastDataDay,
     daysSinceLastData: lastDataDay ? Math.max(0, dayGap(to, lastDataDay)) : null,
     platformFreshness,
+    intervalDays,
   };
 
   return {

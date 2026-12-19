@@ -115,10 +115,18 @@ export function topicsHandoffFromWork(work: {readonly title: string; readonly pl
 }
 
 /** A topic becomes publish-ready source: title, hook, the numbered outline and (when present) its data evidence. */
-export function topicSource(topic: {readonly title: string; readonly hook: string; readonly outline?: readonly string[]; readonly evidence?: string}) {
+export function topicSource(topic: {readonly title: string; readonly hook: string; readonly outline?: readonly string[]; readonly evidence?: string; readonly evidenceUrl?: string}) {
   const outline = (topic.outline ?? []).map((line, index) => `${index + 1}. ${line}`)
   const evidence = text(topic.evidence)
-  return [topic.title, '', topic.hook, ...(outline.length ? ['', ...outline] : []), ...(evidence ? ['', `对标依据：${evidence}`] : [])].join('\n')
+  const evidenceUrl = text(topic.evidenceUrl)
+  return [
+    topic.title,
+    '',
+    topic.hook,
+    ...(outline.length ? ['', ...outline] : []),
+    ...(evidence ? ['', `对标依据：${evidence}`] : []),
+    ...(evidenceUrl ? [`对标原视频：${evidenceUrl}`] : []),
+  ].join('\n')
 }
 
 export function analyticsHandoffFromCopy(copy: {

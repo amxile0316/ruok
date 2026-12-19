@@ -53,7 +53,8 @@ test('迁移补列：缺列的旧库补上列且保留已有数据', () => {
     const db = metricsDatabase();
     migrateMetrics(db);
     const columns = tableColumns(db, 'metric_snapshots');
-    for (const name of ['work_id', 'likes', 'comments', 'saves', 'shares', 'extra_json', 'source', 'collected_at']) assert.ok(columns.includes(name), name);
+    for (const name of ['work_id', 'likes', 'comments', 'saves', 'shares', 'extra_json', 'source', 'collected_at', 'span_days']) assert.ok(columns.includes(name), name);
+    assert.ok(tableColumns(db, 'account_followers').includes('span_days'));
     assert.equal((db.prepare('SELECT views FROM metric_snapshots').get() as { views: number }).views, 10);
     assert.equal(schemaVersion(db), SCHEMA_VERSION);
   } finally { f.done(); }

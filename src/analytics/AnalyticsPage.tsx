@@ -6,7 +6,7 @@ import {takeAnalyticsHandoff,topicsHandoffFromWork,writeTopicsHandoff,type Analy
 import {useOperations} from '@/operations/useOperations.ts'
 import {appendProfileMemory} from '@/operations/model.ts'
 import BoardPanel from './BoardPanel.tsx'
-import {collectPlatformName,describeCollectConfig,loadDailyCollectConfigs,removeDailyCollectConfig,runDailyCollect,saveDailyCollectConfig,summarizeDailyCollect,type DailyCollectConfig} from './daily-collect.ts'
+import {collectPlatformName,describeCollectConfig,describeDailyRun,describeStoredOutcome,loadDailyCollectConfigs,loadDailyCollectLastRun,mergeDailyOutcomes,removeDailyCollectConfig,runDailyCollect,saveDailyCollectConfig,saveDailyCollectLastRun,summarizeDailyCollect,type DailyCollectConfig,type DailyCollectOutcome,type StoredDailyRun} from './daily-collect.ts'
 import {saveDistillResult} from './distill-store.ts'
 import './analytics.css'
 
@@ -111,6 +111,9 @@ export default function AnalyticsPage() {
   const [dailyConfigs, setDailyConfigs] = useState<DailyCollectConfig[]>(() => loadDailyCollectConfigs())
   const [dailyRunning, setDailyRunning] = useState(false)
   const [dailyNote, setDailyNote] = useState('')
+  const [dailyLast, setDailyLast] = useState<StoredDailyRun | null>(() => loadDailyCollectLastRun())
+  const [dailyEdit, setDailyEdit] = useState<{platform: DailyCollectConfig['platform']; targets: string; uid: string} | null>(null)
+  const [dailyRetry, setDailyRetry] = useState<DailyCollectConfig['platform'] | ''>('')
   const [distillChannels, setDistillChannels] = useState('')
   const [distillLimit, setDistillLimit] = useState(30)
   const [distilling, setDistilling] = useState(false)
@@ -393,7 +396,7 @@ export default function AnalyticsPage() {
       setDailyConfigs(saveDailyCollectConfig({platform: collectDraft.platform, targets: collectDraft.targets, uid: collectDraft.uid}))
       await Promise.all([loadRemoteWorks(), loadFollowers()])
       const follower = result.followers
-        ? `；账号粉丝 ${compact(result.followers.total)}${result.followers.gain === null ? '（还没有上一次可比）' : `（较上次 +${result.followers.gain}）`}`
+        ? `；账号粉丝 ${compact(result.followers.total)}${result.followers.gain === null ? '（还没有上一次可比）' : `（较上次 +${result.followers.gain}${(result.followers.spanDays ?? 1) > 1 ? `，跨 ${result.followers.spanDays} 天区间增量` : ''}）`}`
         : ''
       const head = `采到 ${result.works.length} 条：新增 ${result.inserted}、覆盖 ${result.updated}`
       setCollectNote(
@@ -407,29 +410,96 @@ export default function AnalyticsPage() {
     }
   }
 
-  /** 每日一键采集：按记住的每平台目标顺序采集，单个平台失败不影响其它平台。 */
-  const runDaily = async () => {
-    if (dailyRunning || collecting) return
-    if (!dailyConfigs.length) return flash('先为至少一个平台填好链接或 UID 并成功采集一次，配置会自动记住')
+  /** 每日一键采集的共用执行：按配置顺序采集，结果合并进上次记录并落盘；单个平台失败不影响其它平台。 */
+  const executeDaily = async (configs: DailyCollectConfig[], options: {retry?: DailyCollectConfig['platform']} = {}): Promise<DailyCollectOutcome[]> => {
+    if (!configs.length) return []
     setDailyRunning(true)
+    setDailyRetry(options.retry ?? '')
     setDailyNote('')
     try {
       if (youtubeKey.trim()) {
         try { localStorage.setItem(YOUTUBE_KEY_STORAGE, youtubeKey.trim()) } catch { /* 存不了就只用于这一次 */ }
       }
-      const outcomes = await runDailyCollect(dailyConfigs, {
+      const outcomes = await runDailyCollect(configs, {
         ...(youtubeKey.trim() ? {apiKey: youtubeKey.trim()} : {}),
-        onProgress: (done, total) => setDailyNote(`正在采集 ${done}/${total}…`),
+        ...(options.retry ? {} : {onProgress: (done: number, total: number) => setDailyNote(`正在采集 ${done}/${total}…`)}),
       })
       await Promise.all([loadRemoteWorks(), loadFollowers()])
+      const merged = mergeDailyOutcomes(dailyLast, outcomes)
+      setDailyLast(merged)
+      saveDailyCollectLastRun(merged)
       setDailyNote(summarizeDailyCollect(outcomes))
-      const okCount = outcomes.filter(outcome => outcome.ok).length
-      flash(okCount ? `每日采集完成：${okCount}/${outcomes.length} 个平台成功` : '每日采集全部失败')
+      return outcomes
     } catch (failure) {
       setDailyNote(`每日采集失败：${failure instanceof Error ? failure.message : String(failure)}`)
+      return []
     } finally {
       setDailyRunning(false)
+      setDailyRetry('')
     }
+  }
+
+  /** 每日一键采集：按记住的每平台目标顺序采集。 */
+  const runDaily = async () => {
+    if (dailyRunning || collecting) return
+    if (!dailyConfigs.length) return flash('先为至少一个平台保存配置：可以点「添加平台配置」直接填，或在下面采集成功一次自动记住')
+    const outcomes = await executeDaily(dailyConfigs)
+    if (!outcomes.length) return
+    const okCount = outcomes.filter(outcome => outcome.ok).length
+    flash(
+      okCount === outcomes.length
+        ? `每日采集完成：${okCount}/${outcomes.length} 个平台成功`
+        : okCount
+          ? `每日采集完成：${okCount}/${outcomes.length} 个平台成功，失败的可单独重试`
+          : '每日采集全部失败',
+    )
+  }
+
+  /** 只重试失败的某个平台：其它平台的上次结果保留，不整批重跑。 */
+  const retryDaily = async (platform: DailyCollectConfig['platform']) => {
+    if (dailyRunning || collecting) return
+    const config = dailyConfigs.find(item => item.platform === platform)
+    if (!config) return flash(`${collectPlatformName(platform)} 的配置已移除，先重新添加并保存配置`)
+    const outcomes = await executeDaily([config], {retry: platform})
+    const outcome = outcomes[0]
+    if (!outcome) return
+    flash(outcome.ok ? `${collectPlatformName(platform)} 重试成功` : `${collectPlatformName(platform)} 重试仍失败`)
+  }
+
+  /** 看板断档提醒上的「立即补采」：按已保存配置跑一遍，结果摘要回给看板自己展示并刷新。 */
+  const quickCollect = async (): Promise<{ok: boolean; summary: string}> => {
+    if (!dailyConfigs.length) return {ok: false, summary: '还没有保存每日采集配置，先到分析与录入页配置'}
+    if (dailyRunning || collecting) return {ok: false, summary: '正在采集中，请稍候再试'}
+    const outcomes = await executeDaily(dailyConfigs)
+    const okCount = outcomes.filter(item => item.ok).length
+    if (!outcomes.length) return {ok: false, summary: '补采没有结果，请到分析与录入页重试'}
+    return {ok: okCount > 0, summary: `补采完成：${okCount}/${outcomes.length} 个平台成功 · ${summarizeDailyCollect(outcomes)}`}
+  }
+
+  const openDailyEdit = (config: DailyCollectConfig) => {
+    if (dailyRunning) return
+    setDailyEdit({platform: config.platform, targets: config.targets, uid: config.uid})
+  }
+
+  const openDailyAdd = () => {
+    if (dailyRunning) return
+    const free = (['bilibili', 'x', 'douyin', 'xiaohongshu', 'youtube'] as const).find(id => !dailyConfigs.some(item => item.platform === id)) ?? 'bilibili'
+    const saved = dailyConfigs.find(item => item.platform === free)
+    setDailyEdit(saved ? {platform: saved.platform, targets: saved.targets, uid: saved.uid} : {platform: free, targets: '', uid: ''})
+  }
+
+  const switchDailyEditPlatform = (platform: DailyCollectConfig['platform']) => {
+    const saved = dailyConfigs.find(item => item.platform === platform)
+    setDailyEdit(saved ? {platform, targets: saved.targets, uid: saved.uid} : {platform, targets: '', uid: ''})
+  }
+
+  const saveDailyEdit = () => {
+    if (!dailyEdit) return
+    const next = saveDailyCollectConfig(dailyEdit)
+    setDailyConfigs(next)
+    const kept = next.some(item => item.platform === dailyEdit.platform)
+    setDailyEdit(null)
+    flash(kept ? `已保存 ${collectPlatformName(dailyEdit.platform)} 每日采集配置` : `已移除 ${collectPlatformName(dailyEdit.platform)}（目标和 UID 都为空）`)
   }
 
   const forgetDaily = (platform: DailyCollectConfig['platform']) => {
@@ -537,7 +607,7 @@ export default function AnalyticsPage() {
       </nav>
 
       <div id={`an-view-${view}`} role="tabpanel" aria-labelledby={`an-viewtab-${view}`}>
-        {view === 'board' && <BoardPanel />}
+        {view === 'board' && <BoardPanel dailyConfigs={dailyConfigs} dailyRunning={dailyRunning || collecting} onQuickCollect={quickCollect} />}
 
         {view === 'analysis' && <>
 
@@ -571,25 +641,83 @@ export default function AnalyticsPage() {
         <div className="an-daily">
           <div className="an-daily__head">
             <b>每日一键采集</b>
-            <span className="an-hint">记住每个平台成功采过的目标，每天点一次按顺序全采；看板的「当天新增」要靠每天连续采集</span>
+            <span className="an-hint">每个平台的目标可以直接在这里编辑保存（不必先成功采一次）；每天点一次按顺序全采，看板的「当天新增」要靠每天连续采集</span>
           </div>
           {dailyConfigs.length === 0
-            ? <p className="an-hint">还没有记住任何平台：先在下面选平台、填链接或 UID 成功采集一次，之后这里会出现「一键采集」。</p>
+            ? <p className="an-hint">还没有保存任何平台配置：点「添加平台配置」填链接或 UID 直接保存，或在下面采集成功一次也会自动记住。</p>
             : <ul className="an-daily__list">
               {dailyConfigs.map(config => (
                 <li key={config.platform}>
                   <span className="an-daily__name">{collectPlatformName(config.platform)}</span>
                   <span className="an-hint">{describeCollectConfig(config)}</span>
-                  <button type="button" className="an-link" disabled={dailyRunning} onClick={() => forgetDaily(config.platform)}>移除</button>
+                  <span className="an-daily__row-actions">
+                    <button type="button" className="an-link" disabled={dailyRunning} onClick={() => openDailyEdit(config)}>编辑</button>
+                    <button type="button" className="an-link" disabled={dailyRunning} onClick={() => forgetDaily(config.platform)}>移除</button>
+                  </span>
                 </li>
               ))}
             </ul>}
+          {dailyEdit && (
+            <div className="an-daily__editor">
+              <div className="an-fields">
+                <label className="an-field"><span>平台</span>
+                  <select value={dailyEdit.platform} onChange={event => switchDailyEditPlatform(event.target.value as DailyCollectConfig['platform'])}>
+                    {COLLECT_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+                  </select>
+                </label>
+                <label className="an-field"><span>{dailyEdit.platform === 'douyin' ? '主页链接或 sec_uid（可选）' : dailyEdit.platform === 'youtube' ? '频道链接 / @handle / 频道 ID（可选）' : '账号 UID（B 站可选）'}</span>
+                  <input
+                    type="text"
+                    placeholder={dailyEdit.platform === 'douyin' ? 'https://www.douyin.com/user/...' : dailyEdit.platform === 'youtube' ? 'https://www.youtube.com/@handle' : '546195 或空间链接'}
+                    value={dailyEdit.uid}
+                    disabled={dailyEdit.platform === 'x' || dailyEdit.platform === 'xiaohongshu'}
+                    onChange={event => setDailyEdit({...dailyEdit, uid: event.target.value})}
+                  />
+                </label>
+              </div>
+              <label className="an-field"><span>作品链接或 ID（每行一个；与 UID 都留空保存等于移除该平台）</span>
+                <textarea
+                  rows={2}
+                  value={dailyEdit.targets}
+                  placeholder={COLLECT_PLATFORMS.find(item => item.id === dailyEdit.platform)?.hint}
+                  onChange={event => setDailyEdit({...dailyEdit, targets: event.target.value})}
+                />
+              </label>
+              <div className="an-form__actions">
+                <button type="button" className="an-btn an-btn--primary" onClick={saveDailyEdit}>保存配置</button>
+                <button type="button" className="an-btn" onClick={() => setDailyEdit(null)}>取消</button>
+              </div>
+            </div>
+          )}
           <div className="an-form__actions">
             <button type="button" className="an-btn an-btn--primary" disabled={dailyRunning || collecting || dailyConfigs.length === 0} onClick={() => { void runDaily() }}>
-              {dailyRunning ? '一键采集中…' : `一键采集（${dailyConfigs.length} 个平台）`}
+              {dailyRunning && !dailyRetry ? '一键采集中…' : `一键采集（${dailyConfigs.length} 个平台）`}
+            </button>
+            <button type="button" className="an-btn" disabled={dailyRunning || collecting} onClick={openDailyAdd}>
+              {dailyConfigs.length === 0 ? '添加平台配置' : '添加 / 编辑平台'}
             </button>
           </div>
           {dailyNote && <p className="an-hint" role="status">{dailyNote}</p>}
+          {dailyLast && (
+            <div className="an-daily__last">
+              <p className="an-hint">上次一键采集：{describeDailyRun(dailyLast)}</p>
+              <ul className="an-daily__outcomes">
+                {dailyLast.outcomes.map(item => (
+                  <li key={item.platform}>
+                    <span className={item.ok ? 'an-daily__ok' : 'an-daily__fail'}>{describeStoredOutcome(item)}</span>
+                    {!item.ok && (
+                      <button type="button" className="an-link" disabled={dailyRunning || collecting} onClick={() => { void retryDaily(item.platform) }}>
+                        {dailyRetry === item.platform ? '重试中…' : '重试'}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {dailyLast.outcomes.some(item => item.ok && item.spanDays > 1) && (
+                <p className="an-hint">提示：标了「区间增量」的平台是漏采多天后补采的，差值是这么多天的总和，不是当天新增。</p>
+              )}
+            </div>
+          )}
         </div>
         <div className="an-fields">
           <label className="an-field"><span>平台</span>
@@ -764,7 +892,7 @@ export default function AnalyticsPage() {
             {[...followers].reverse().slice(0, 6).map(point => (
               <li key={`${point.day}-${point.platform}`}>
                 <span className="an-stale__title">{point.day} · {point.platform}</span>
-                <span className="an-stale__meta">粉丝总数 {point.total === null ? '未填' : compact(point.total)}{point.gain === null ? '' : ` · 涨 ${point.gain}`}{point.loss === null ? '' : ` · 掉 ${point.loss}`}</span>
+                <span className="an-stale__meta">粉丝总数 {point.total === null ? '未填' : compact(point.total)}{point.gain === null ? '' : ` · 涨 ${point.gain}${(point.spanDays ?? 1) > 1 ? `（${point.spanDays} 天区间增量）` : ''}`}{point.loss === null ? '' : ` · 掉 ${point.loss}`}</span>
               </li>
             ))}
           </ul>
@@ -903,6 +1031,7 @@ export default function AnalyticsPage() {
                 <div><dt>钩子</dt><dd>{current.hook || '未标注'}</dd></div>
                 <div><dt>题材</dt><dd>{current.topic || '未标注'}</dd></div>
                 {current.metricsCapturedAt && <div><dt>数据更新于</dt><dd>{current.metricsCapturedAt.slice(0, 10)} · {sourceLabel(current.metricsSource)}</dd></div>}
+                {(current.extra?.spanDays ?? 1) > 1 && <div><dt>增量口径</dt><dd>{current.extra?.spanDays} 天区间增量（漏采后补采），不是当天新增</dd></div>}
               </dl>
               <div className="an-actions">
                 <button type="button" className="an-btn" onClick={() => editWork(current)}>更新数据</button>

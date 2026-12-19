@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {generateTopics, insightFromDistill} from './topic-generator.ts'
-import {DISTILL_STORAGE, clearDistillResult, loadDistillResult, saveDistillResult} from '../analytics/distill-store.ts'
+import {generateTopics, insightFromDistill, pickEvidence} from './topic-generator.ts'
+import {DISTILL_STORAGE, clearDistillResult, loadDistillHistory, loadDistillResult, saveDistillResult} from '../analytics/distill-store.ts'
 import type {YouTubeDistillResult} from '../analytics/metrics-client.ts'
 
 function memoryStorage(seed: Record<string, string> = {}) {
@@ -133,4 +133,52 @@ test('蒸馏结果本机存储：保存后可读回，损坏数据与空存储�
   assert.equal(loadDistillResult(storage), null)
   storage.setItem(DISTILL_STORAGE, JSON.stringify({savedAt: 1, result: {channels: 'not-array'}}))
   assert.equal(loadDistillResult(storage), null)
+})
+
+test('蒸馏历史：保留最近多次供选题切换，同一份不重复，兼容旧单条格式', () => {
+  const storage = memoryStorage()
+  const first = distill({generatedAt: '2026-12-18T06:00:00.000Z'})
+  const second = distill({generatedAt: '2026-12-19T06:00:00.000Z', viral: [
+    {...distill().viral[0], videoId: 'v9', title: 'Another Hit', url: 'https://www.youtube.com/watch?v=v9', views: 900000, viralMultiple: 14.2},
+  ]})
+  saveDistillResult(first, storage)
+  saveDistillResult(second, storage)
+  const history = loadDistillHistory(storage)
+  assert.equal(history.length, 2)
+  assert.equal(history[0].result.generatedAt, '2026-12-19T06:00:00.000Z')
+  assert.equal(history[1].result.generatedAt, '2026-12-18T06:00:00.000Z')
+  // 同一份结果再保存一次只刷新保存时间，不新增条目
+  saveDistillResult(first, storage)
+  assert.equal(loadDistillHistory(storage).length, 2)
+  assert.equal(loadDistillHistory(storage)[0].result.generatedAt, '2026-12-18T06:00:00.000Z')
+
+  // 旧格式（单条 {savedAt, result}）能读成只有一条的历史
+  const legacy = memoryStorage({[DISTILL_STORAGE]: JSON.stringify({savedAt: 5, result: first})})
+  assert.deepEqual(loadDistillHistory(legacy).map(item => [item.savedAt, item.result.generatedAt]), [[5, '2026-12-18T06:00:00.000Z']])
+
+  // 最多保留 5 条
+  for (let index = 0; index < 7; index += 1) saveDistillResult(distill({generatedAt: `2026-12-${10 + index}T06:00:00.000Z`}), storage)
+  assert.equal(loadDistillHistory(storage).length, 5)
+})
+
+test('对标依据按关键词匹配挑选，选题卡附原视频链接；一键用这条出同款时整批引用指定爆款', () => {
+  const insight = insightFromDistill(distill())
+  assert.ok(insight)
+  assert.equal(insight.viral[0].url, 'https://www.youtube.com/watch?v=v1')
+  // 关键词命中的爆款排前面：trailer 命中 v2，不再按原顺序从 v1 开始
+  const matched = pickEvidence(insight, 0, 'Wildest Trailer')
+  assert.match(matched.text, /《Wildest Trailer》/)
+  assert.equal(matched.url, 'https://www.youtube.com/watch?v=v2')
+  // 没有命中任何爆款时保持原顺序轮流引用
+  assert.match(pickEvidence(insight, 0, '口播录制').text, /《The Most Insane AI Film》/)
+
+  // 指定爆款：整批 6 条都引用它，并带同一条原视频链接
+  const focus = generateTopics('AI 视频', 'douyin', 'checklist', 3, insight, {focusVideoId: 'v2'})
+  assert.equal(focus.length, 6)
+  assert.ok(focus.every(topic => /《Wildest Trailer》/.test(String(topic.evidence))))
+  assert.ok(focus.every(topic => topic.evidenceUrl === 'https://www.youtube.com/watch?v=v2'))
+
+  // 普通生成也带原视频链接（按关键词匹配后轮流）
+  const topics = generateTopics('AI 视频', 'bilibili', 'tutorial', 2, insight)
+  assert.ok(topics.every(topic => typeof topic.evidenceUrl === 'string' && topic.evidenceUrl.startsWith('https://www.youtube.com/watch?v=')))
 })

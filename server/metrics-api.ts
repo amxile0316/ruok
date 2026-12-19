@@ -8,6 +8,7 @@ import { collectMetrics, recentCollectRuns } from './metrics/collect.ts';
 import { runXhsLogin } from './metrics/collectors/xhs.ts';
 import { distillYouTubeChannels } from './metrics/collectors/youtube-distill.ts';
 import { writeFollower } from './metrics/followers.ts';
+import { generateTopicsWithAi, topicModelStatus } from './topics-ai.ts';
 import { SNAPSHOT_COLUMNS } from './metrics/schema.ts';
 import { METRIC_SOURCES, type MetricsSource } from '../src/analytics/model.ts';
 
@@ -30,6 +31,8 @@ export type Snapshot = {
   extra: Record<string, unknown> | null;
   source: string;
   collectedAt: string;
+  /** 增量覆盖的天数：1 = 当天值；>1 = 断档后补采的区间增量。 */
+  spanDays: number;
 };
 
 type RawRow = Record<string, unknown>;
@@ -53,9 +56,10 @@ const snapshot = (row: RawRow): Snapshot => ({
   })(),
   source: String(row.source ?? 'manual'),
   collectedAt: String(row.collected_at ?? ''),
+  spanDays: typeof row.span_days === 'number' && row.span_days > 1 ? row.span_days : 1,
 });
 
-const SELECT = `SELECT day, platform, platform_work_id, work_id, views, likes, comments, saves, shares, extra_json, source, collected_at FROM metric_snapshots`;
+const SELECT = `SELECT day, platform, platform_work_id, work_id, views, likes, comments, saves, shares, extra_json, source, collected_at, span_days FROM metric_snapshots`;
 const where = (filters: { from?: string; to?: string; platform?: string; platformWorkId?: string }) => {
   const clauses: string[] = [];
   const params: (string | number)[] = [];
@@ -88,7 +92,7 @@ export function followersSeries(filters: { from?: string; to?: string } = {}) {
   if (filters.from) { clauses.push('day >= ?'); params.push(filters.from); }
   if (filters.to) { clauses.push('day <= ?'); params.push(filters.to); }
   const rows = db()
-    .prepare(`SELECT day, platform, total, gain, loss, source, collected_at FROM account_followers${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY day, platform`)
+    .prepare(`SELECT day, platform, total, gain, loss, source, collected_at, span_days FROM account_followers${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY day, platform`)
     .all(...params) as RawRow[];
   return {
     points: rows.map(row => ({
@@ -99,6 +103,7 @@ export function followersSeries(filters: { from?: string; to?: string } = {}) {
       loss: number(row.loss),
       source: String(row.source ?? 'manual'),
       collectedAt: String(row.collected_at ?? ''),
+      spanDays: typeof row.span_days === 'number' && row.span_days > 1 ? row.span_days : 1,
     })),
   };
 }
@@ -185,6 +190,12 @@ export async function handleMetricsApi(req: IncomingMessage, res: ServerResponse
     }
     if (parts[0] === 'xiaohongshu' && parts[1] === 'login' && parts.length === 2 && req.method === 'POST') {
       return sendJson(res, 200, { ok: true, result: await runXhsLogin() });
+    }
+    if (parts[0] === 'topics' && parts[1] === 'model' && parts.length === 2 && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, result: topicModelStatus() });
+    }
+    if (parts[0] === 'topics' && parts[1] === 'generate' && parts.length === 2 && req.method === 'POST') {
+      return sendJson(res, 200, { ok: true, result: await generateTopicsWithAi(await bodyJson(req)) });
     }
     if (parts[0] === 'import' && parts.length === 1 && req.method === 'POST') {
       const body = await bodyJson(req) as { csv?: unknown; rows?: unknown; source?: unknown };

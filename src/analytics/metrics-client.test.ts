@@ -5,7 +5,7 @@ import {fetchBoard,fetchWorks,workFromSnapshot,worksFromDays,type Board,type Fet
 const snapshot = (patch: Partial<Snapshot> = {}): Snapshot => ({
   day: '2026-12-01', platform: 'xiaohongshu', platformWorkId: 'note-1', workId: null,
   views: null, likes: null, comments: null, saves: null, shares: null,
-  extra: null, source: 'csv', collectedAt: '2026-12-01T00:00:00.000Z', ...patch,
+  extra: null, source: 'csv', collectedAt: '2026-12-01T00:00:00.000Z', spanDays: 1, ...patch,
 })
 
 test('服务端的 null 指标收口成 0，NaN 出现在任何数值位上都不外泄', () => {
@@ -20,6 +20,9 @@ test('服务端的 null 指标收口成 0，NaN 出现在任何数值位上都�
   // CSV 没给作品 ID 时服务端退成 title:标题，这里还原成标题
   assert.equal(workFromSnapshot(snapshot({platformWorkId: 'title:同标题'})).title, '同标题')
   assert.equal(workFromSnapshot(snapshot({platformWorkId: 'note-1', workId: 'w-1'})).id, 'w-1')
+  // 跨天补采的区间增量：spanDays 并进 extra，界面据此提示
+  assert.deepEqual(workFromSnapshot(snapshot({spanDays: 3})).extra, {spanDays: 3})
+  assert.equal(workFromSnapshot(snapshot({spanDays: 1})).extra, undefined)
 })
 
 test('平台 id 走映射表变中文名，表里没有的原样保留', () => {
@@ -88,6 +91,7 @@ const board: Board = {
     staleWorks: 0, titleFallbackWorks: 1, lastCollectedAt: '2026-12-13T01:02:03.000Z', emptyDays: 1,
     lastDataDay: '2026-12-13', daysSinceLastData: 0,
     platformFreshness: [{platform: 'xiaohongshu', platformName: '小红书', lastDay: '2026-12-13', daysSince: 0}],
+    intervalDays: [{day: '2026-12-13', spanDays: 3}],
   },
 }
 

@@ -174,6 +174,33 @@ test('B 站单作品：首次只记累计，第二天算当天增量，同一天
   }
 });
 
+test('漏采跨天后补采：差值标成区间增量并记 span_days，不冒充当天新增', async () => {
+  const f = fixture();
+  try {
+    let views = 1000;
+    const { http } = stubHttp(url =>
+      url.includes('/x/web-interface/view') ? { body: view('BV1zz411c7mF', { view: views, like: 100, reply: 10, favorite: 5, share: 2 }) } : undefined,
+    );
+    await collectMetrics({ platform: 'bilibili', targets: 'BV1zz411c7mF', today: '2026-12-12', http });
+    views = 1900;
+    const later = await collectMetrics({ platform: 'bilibili', targets: 'BV1zz411c7mF', today: '2026-12-15', http });
+    assert.equal(later.works[0].views, 900);
+    assert.equal(later.works[0].spanDays, 3);
+    assert.match(later.works[0].note, /3 天的区间增量/);
+    const row = metricsDatabase()
+      .prepare(`SELECT span_days FROM metric_snapshots WHERE platform='bilibili' AND platform_work_id='BV1zz411c7mF' AND day='2026-12-15'`)
+      .get() as { span_days: number };
+    assert.equal(row.span_days, 3);
+
+    const board = buildBoard({ days: 5, today: '2026-12-15' });
+    assert.deepEqual(board.health.intervalDays, [{ day: '2026-12-15', spanDays: 3 }]);
+    assert.equal(board.trend.at(-1)?.views, 900);
+    assert.ok(!JSON.stringify(board).includes('NaN'));
+  } finally {
+    f.done();
+  }
+});
+
 test('B 站累计回退：不给负增量，也不补 0，只留一条警告', async () => {
   const f = fixture();
   try {

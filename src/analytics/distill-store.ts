@@ -1,10 +1,13 @@
 /**
- * 最近一次 YouTube 对标蒸馏结果的本机存储，供智能选题读取作为对标依据。
- * 只存公开频道/视频的统计结果，不存 API Key；存在浏览器 localStorage，按需覆盖。
+ * YouTube 对标蒸馏结果的本机存储，供智能选题读取作为对标依据。
+ * 保留最近几次蒸馏（最多 5 次），选题页可以切换用哪一次；只存公开频道/视频的统计结果，不存 API Key。
+ * 存储形状兼容最早的「单条 {savedAt, result}」，读到旧数据会自动升级成历史列表。
  */
 import type {YouTubeDistillResult} from './metrics-client.ts'
 
 export const DISTILL_STORAGE = 'ruok.metrics.youtube-distill.v1'
+/** 本机最多保留最近几次蒸馏，够切换对比又不至于把 localStorage 撑满。 */
+export const MAX_DISTILL_HISTORY = 5
 
 export type StoredDistill = {savedAt: number; result: YouTubeDistillResult}
 
@@ -21,31 +24,65 @@ const isDistillResult = (value: unknown): value is YouTubeDistillResult => {
   return Array.isArray(row.channels) && Array.isArray(row.viral) && Array.isArray(row.warnings) && typeof row.generatedAt === 'string'
 }
 
-/** 保存最近一次蒸馏；存不下只影响选题页的对标参考，不报错。 */
+const toStored = (value: unknown): StoredDistill | null => {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  if (!isDistillResult(row.result)) return null
+  const savedAt = typeof row.savedAt === 'number' && Number.isFinite(row.savedAt) ? row.savedAt : 0
+  return {savedAt, result: row.result}
+}
+
+/** 同一份蒸馏结果的指纹：频道 id + 爆款 id + 生成时间，用来避免重复点保存把历史塞满。 */
+function signatureOf(result: YouTubeDistillResult) {
+  return [result.generatedAt, ...result.channels.map(channel => channel.channelId), ...result.viral.map(video => video.videoId)].join('|')
+}
+
+/** 读取最近几次蒸馏，最新的排在最前面；旧格式单条结果也能读成只有一条的历史。损坏时返回空数组，不抛错。 */
+export function loadDistillHistory(storage?: StorageLike): StoredDistill[] {
+  const store = storageOf(storage)
+  if (!store) return []
+  try {
+    const raw = store.getItem(DISTILL_STORAGE)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return []
+    if (Array.isArray(parsed)) {
+      return parsed.map(toStored).filter((item): item is StoredDistill => item !== null).slice(0, MAX_DISTILL_HISTORY)
+    }
+    const row = parsed as Record<string, unknown>
+    if (Array.isArray(row.history)) {
+      const history = row.history
+        .map(toStored)
+        .filter((item): item is StoredDistill => item !== null)
+        .sort((a, b) => b.savedAt - a.savedAt)
+        .slice(0, MAX_DISTILL_HISTORY)
+      return history
+    }
+    // 旧版本只存了单条
+    const single = toStored(row)
+    return single ? [single] : []
+  } catch {
+    return []
+  }
+}
+
+/** 保存一次蒸馏到历史最前面：同一份结果只刷新保存时间，不新增一条；最多保留 5 条。 */
 export function saveDistillResult(result: YouTubeDistillResult, storage?: StorageLike): StoredDistill | null {
-  const stored: StoredDistill = {savedAt: Date.now(), result}
+  const previous = loadDistillHistory(storage)
+  const signature = signatureOf(result)
+  const sameIndex = previous.findIndex(item => signatureOf(item.result) === signature)
+  const savedAt = Math.max(Date.now(), (previous[0]?.savedAt ?? 0) + 1)
+  const stored: StoredDistill = {savedAt, result}
+  const history = [stored, ...previous.filter((_, index) => index !== sameIndex)].slice(0, MAX_DISTILL_HISTORY)
   const store = storageOf(storage)
   if (!store) return stored
-  try { store.setItem(DISTILL_STORAGE, JSON.stringify(stored)) } catch { /* 配额满时忽略 */ }
+  try { store.setItem(DISTILL_STORAGE, JSON.stringify({history})) } catch { /* 配额满时忽略 */ }
   return stored
 }
 
-/** 读取上一次蒸馏；没有或结构损坏时返回 null，不抛错。 */
+/** 读取最近一次蒸馏；没有或结构损坏时返回 null，不抛错。 */
 export function loadDistillResult(storage?: StorageLike): StoredDistill | null {
-  const store = storageOf(storage)
-  if (!store) return null
-  try {
-    const raw = store.getItem(DISTILL_STORAGE)
-    if (!raw) return null
-    const parsed: unknown = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') return null
-    const row = parsed as Record<string, unknown>
-    if (!isDistillResult(row.result)) return null
-    const savedAt = typeof row.savedAt === 'number' && Number.isFinite(row.savedAt) ? row.savedAt : 0
-    return {savedAt, result: row.result}
-  } catch {
-    return null
-  }
+  return loadDistillHistory(storage)[0] ?? null
 }
 
 export function clearDistillResult(storage?: StorageLike) {
