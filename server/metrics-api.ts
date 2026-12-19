@@ -6,6 +6,7 @@ import { importCsv, normalizePlatform, parseCount, parseDay, upsertRows, type Im
 import { buildBoard } from './metrics-board.ts';
 import { collectMetrics, recentCollectRuns } from './metrics/collect.ts';
 import { runXhsLogin } from './metrics/collectors/xhs.ts';
+import { distillYouTubeChannels } from './metrics/collectors/youtube-distill.ts';
 import { writeFollower } from './metrics/followers.ts';
 import { SNAPSHOT_COLUMNS } from './metrics/schema.ts';
 import { METRIC_SOURCES, type MetricsSource } from '../src/analytics/model.ts';
@@ -174,6 +175,13 @@ export async function handleMetricsApi(req: IncomingMessage, res: ServerResponse
     }
     if (parts[0] === 'collect-runs' && parts.length === 1 && req.method === 'GET') {
       return sendJson(res, 200, { ok: true, result: { runs: recentCollectRuns(Number(params.get('limit')) || 10) } });
+    }
+    if (parts[0] === 'youtube' && parts[1] === 'distill' && parts.length === 2 && req.method === 'POST') {
+      const body = await bodyJson(req);
+      return sendJson(res, 200, {
+        ok: true,
+        result: await distillYouTubeChannels({ channels: body.channels, limit: body.limit, apiKey: body.apiKey }),
+      });
     }
     if (parts[0] === 'xiaohongshu' && parts[1] === 'login' && parts.length === 2 && req.method === 'POST') {
       return sendJson(res, 200, { ok: true, result: await runXhsLogin() });

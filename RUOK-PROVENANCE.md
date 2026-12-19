@@ -135,6 +135,15 @@ JSON、Markdown、二进制资源等无法安全插入注释的文件，以本�
 - 实测（本机 2.2.1 安装包的引擎）：Huihui 合成中文语音 7.7 秒 → 2 句 SRT，转写 8.9 秒；184.6 秒素材切两块 → 49 句，时间轴连续到 03:05。
 - 模型改为随安装包内置（构建号 `2026121103` 起）：`WINDOWS-RUNTIME-LOCK.json` 的 `runtimeFiles` 增加 `asr/whisper-ggml/ggml-small-q8_0.bin`（pinned 提交 + SHA-256），`desktop/bundled-runtimes.cjs` 的 `RUNTIME_LAYOUT` 增加 `asr` 并要求它存在，安装后通过 `RUOK_WHISPER_MODEL` 指给服务端。服务端解析顺序为「内置 → 本机缓存」，内置存在时下载入口直接算就绪；保留下载路径是为了源码运行和模型被删后的兜底。安装包体积由约 625 MB 增至约 890 MB，换来装完即可离线转写。
 
+### 2.10 YouTube 对标频道蒸馏与爆款榜原型（2026-12-19）
+
+- 新增 `server/metrics/collectors/youtube-distill.ts`：走官方 YouTube Data API v3（复用 `youtube.ts` 的 Key 校验、频道解析与请求封装），`playlistItems`（每页 1 配额单位）+ `videos`（每批最多 50 个、1 配额单位）取频道最近公开作品（默认 30 条、5–50 可调、最多 5 个频道）；纯函数计算按时长四档（≤1 分钟 / 1–5 分钟 / 5–10 分钟 / >10 分钟）的播放中位数与最高播放、标题句式分布、标题高频词（英文去停用词、2 位以上数字、中文二字片段去虚词，出现 2 次以上才收）；跨频道爆款榜按播放量降序取前 10，附相对本频道播放中位数的倍数。API Key 拿不到字幕，因此不做「开头字幕」分析；不接任何第三方数据服务。
+- 方法借鉴 `lonely-dance-lab/viral-topic-distill`（MIT）的「时长分档中位数 + 标题句式 + 爆款榜」思路，未复制其代码，也未引入其 Monid / popost 依赖。
+- 修改 `server/metrics/collectors/youtube.ts`：导出 `youtubeCount` 与 `youtubeGetJson` 供蒸馏复用（行为不变）。
+- 修改 `server/metrics-api.ts`：新增 `POST /api/metrics/youtube/distill`（body：`channels`、`limit`、`apiKey`），只读接口，不写运营库。
+- 修改 `src/analytics/metrics-client.ts`、`src/analytics/AnalyticsPage.tsx`、`src/analytics/analytics.css`：分析页新增「YouTube 对标频道蒸馏」面板（与平台采集共用 API Key，输入频道、采样数量，展示频道卡片、分档表、句式/高频词 chips 与爆款榜表格）。
+- 新增 `server/youtube-distill.test.ts`：ISO 时长解析、中位数、分档边界、频道引用解析、标题高频词、蒸馏纯计算、多频道（含单频道失败）与错误提示共 8 个离线用例，全部通过；`npm run typecheck` 通过；既有 metrics 相关 42 个服务端用例通过。
+
 ## 3. 验证记录
 
 | 步骤 | 结果 | 说明 |

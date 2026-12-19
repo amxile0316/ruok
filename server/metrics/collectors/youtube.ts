@@ -96,7 +96,7 @@ export type YouTubeChannelStat = {
   uploadsPlaylistId: string;
 };
 
-const count = (value: unknown): number | null => {
+export const youtubeCount = (value: unknown): number | null => {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string' && value.trim()) {
     const parsed = Number(value);
@@ -123,7 +123,7 @@ function apiError(json: ApiError | null, status: number, what: string): Error {
   return Error(`YouTube ${what}失败（HTTP ${status}）：${message || `reason ${reason || '未知'}`}`);
 }
 
-async function getJson<T>(url: string, http: HttpText, what: string): Promise<T> {
+export async function youtubeGetJson<T>(url: string, http: HttpText, what: string): Promise<T> {
   const { status, body } = await http(url, { referer: 'https://www.youtube.com/' });
   let json: unknown;
   try {
@@ -145,7 +145,7 @@ export async function youtubeVideos(
   const warnings: string[] = [];
   if (!unique.length) return { works: [], warnings };
   const url = `${YOUTUBE_API}/videos?part=snippet,statistics&id=${encodeURIComponent(unique.join(','))}&key=${encodeURIComponent(key)}`;
-  const json = await getJson<{
+  const json = await youtubeGetJson<{
     items?: {
       id?: string;
       snippet?: { title?: string; publishedAt?: string; channelId?: string; channelTitle?: string };
@@ -162,9 +162,9 @@ export async function youtubeVideos(
       publishedAt: item.snippet?.publishedAt || '',
       channelId: item.snippet?.channelId || '',
       channelTitle: item.snippet?.channelTitle || '',
-      viewsTotal: count(stat.viewCount),
-      likesTotal: count(stat.likeCount),
-      commentsTotal: count(stat.commentCount),
+      viewsTotal: youtubeCount(stat.viewCount),
+      likesTotal: youtubeCount(stat.likeCount),
+      commentsTotal: youtubeCount(stat.commentCount),
       savesTotal: null,
       sharesTotal: null,
     });
@@ -187,7 +187,7 @@ export async function youtubeChannel(
         ? `forHandle=${encodeURIComponent(`@${ref.value}`)}`
         : `forUsername=${encodeURIComponent(ref.value)}`;
   const url = `${YOUTUBE_API}/channels?part=snippet,statistics,contentDetails&${selector}&key=${encodeURIComponent(key)}`;
-  const json = await getJson<{
+  const json = await youtubeGetJson<{
     items?: {
       id?: string;
       snippet?: { title?: string };
@@ -202,9 +202,9 @@ export async function youtubeChannel(
   return {
     channelId: item.id,
     title: item.snippet?.title || item.id,
-    subscriberTotal: hidden ? null : count(stat.subscriberCount),
-    viewsTotal: count(stat.viewCount),
-    videoCount: count(stat.videoCount),
+    subscriberTotal: hidden ? null : youtubeCount(stat.subscriberCount),
+    viewsTotal: youtubeCount(stat.viewCount),
+    videoCount: youtubeCount(stat.videoCount),
     uploadsPlaylistId: item.contentDetails?.relatedPlaylists?.uploads || '',
   };
 }
@@ -219,7 +219,7 @@ export async function youtubeChannelUploads(
   if (!channel.uploadsPlaylistId) return [];
   const max = Math.min(50, Math.max(1, Math.round(limit)));
   const url = `${YOUTUBE_API}/playlistItems?part=contentDetails&maxResults=${max}&playlistId=${encodeURIComponent(channel.uploadsPlaylistId)}&key=${encodeURIComponent(key)}`;
-  const json = await getJson<{ items?: { contentDetails?: { videoId?: string } }[] }>(url, http, '取频道作品列表');
+  const json = await youtubeGetJson<{ items?: { contentDetails?: { videoId?: string } }[] }>(url, http, '取频道作品列表');
   return (json.items ?? []).flatMap(item => (item.contentDetails?.videoId ? [item.contentDetails.videoId] : []));
 }
 

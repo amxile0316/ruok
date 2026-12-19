@@ -186,3 +186,63 @@ export async function collectFromPlatform(
   if (!response.ok || !data.ok || !data.result) throw Error(data.error || '采集没有返回结果')
   return data.result
 }
+
+/** 对标频道蒸馏里的一条作品，字段名以 server/metrics/collectors/youtube-distill.ts 为准。 */
+export type DistillVideo = {
+  videoId: string
+  title: string
+  publishedAt: string
+  durationSec: number | null
+  views: number | null
+  likes: number | null
+  comments: number | null
+  url: string
+}
+
+export type DistillBucketStat = {id: string; label: string; count: number; medianViews: number | null; maxViews: number | null}
+export type TitlePattern = {id: string; label: string; count: number; share: number}
+
+export type YouTubeDistillChannel = {
+  channelId: string
+  title: string
+  subscribers: number | null
+  videoCount: number | null
+  sampled: number
+  medianViews: number | null
+  maxViews: number | null
+  buckets: DistillBucketStat[]
+  patterns: TitlePattern[]
+  keywords: {word: string; count: number}[]
+  topVideos: DistillVideo[]
+  warnings: string[]
+}
+
+export type YouTubeViralVideo = DistillVideo & {
+  channelId: string
+  channelTitle: string
+  bucketLabel: string
+  viralMultiple: number | null
+}
+
+export type YouTubeDistillResult = {
+  generatedAt: string
+  limit: number
+  channels: YouTubeDistillChannel[]
+  viral: YouTubeViralVideo[]
+  warnings: string[]
+}
+
+/** 对标频道蒸馏：最多 5 个频道，按最近作品算时长分档中位数、标题句式与跨频道爆款榜。 */
+export async function distillYouTubeChannels(
+  input: {channels: string; limit?: number; apiKey?: string},
+  fetchImpl: FetchLike = fetch,
+): Promise<YouTubeDistillResult> {
+  const response = await fetchImpl('/api/metrics/youtube/distill', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(input),
+  })
+  const data = await response.json() as {ok?: boolean; result?: YouTubeDistillResult; error?: string}
+  if (!response.ok || !data.ok || !data.result) throw Error(data.error || '频道蒸馏没有返回结果')
+  return data.result
+}

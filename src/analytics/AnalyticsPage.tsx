@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {Link, useNavigate} from 'react-router'
 import {attribute,captureMetrics,emptyWork,METRICS_STALE_DAYS,metricsOf,parseCsv,pendingMetrics,PLATFORMS,staleWorks,summarize,suggestions,trend,type Work} from './model.ts'
-import {fetchFollowers,fetchWorks,saveFollowers,collectFromPlatform,loginXiaohongshu,type FollowerPoint} from './metrics-client.ts'
+import {fetchFollowers,fetchWorks,saveFollowers,collectFromPlatform,loginXiaohongshu,distillYouTubeChannels,type FollowerPoint,type YouTubeDistillResult} from './metrics-client.ts'
 import {takeAnalyticsHandoff,topicsHandoffFromWork,writeTopicsHandoff,type AnalyticsHandoff} from '@/workspace/handoff'
 import {useOperations} from '@/operations/useOperations.ts'
 import {appendProfileMemory} from '@/operations/model.ts'
@@ -22,6 +22,28 @@ const COLLECT_PLATFORMS = [
 ] as const
 
 const YOUTUBE_KEY_STORAGE = 'ruok.youtube.apiKey'
+
+const fmtCount = (value: number | null) => (value === null ? '—' : value.toLocaleString('zh-CN'))
+const fmtDuration = (seconds: number | null) => {
+  if (seconds === null) return '—'
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const rest = seconds % 60
+  return hours
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
+    : `${minutes}:${String(rest).padStart(2, '0')}`
+}
+const fmtDate = (iso: string) => (iso ? iso.slice(0, 10) : '—')
+/** 分档里播放中位数最高、且至少有 1 条作品的档位，用来高亮。 */
+const bestBucketId = (channel: {buckets: {id: string; count: number; medianViews: number | null}[]}) => {
+  let best: {id: string; median: number} | null = null
+  for (const bucket of channel.buckets) {
+    if (bucket.count > 0 && bucket.medianViews !== null && (!best || bucket.medianViews > best.median)) {
+      best = {id: bucket.id, median: bucket.medianViews}
+    }
+  }
+  return best?.id ?? ''
+}
 
 type Rejection = {line: string | number; error: string}
 type ImportedRows = {inserted: number; updated: number; rejected: Rejection[]; warnings: string[]}
@@ -78,6 +100,11 @@ export default function AnalyticsPage() {
   const [youtubeKey, setYoutubeKey] = useState(() => { try { return localStorage.getItem(YOUTUBE_KEY_STORAGE) ?? '' } catch { return '' } })
   const [collecting, setCollecting] = useState(false)
   const [collectNote, setCollectNote] = useState('')
+  const [distillChannels, setDistillChannels] = useState('')
+  const [distillLimit, setDistillLimit] = useState(30)
+  const [distilling, setDistilling] = useState(false)
+  const [distillNote, setDistillNote] = useState('')
+  const [distillResult, setDistillResult] = useState<YouTubeDistillResult | null>(null)
   const [xhsLoggingIn, setXhsLoggingIn] = useState(false)
   const [xhsLoginNote, setXhsLoginNote] = useState('')
   const [selected, setSelected] = useState('')
@@ -363,6 +390,33 @@ export default function AnalyticsPage() {
     }
   }
 
+  /** 对标频道蒸馏：只读频道最近公开作品，按分档算播放中位数、标题句式与跨频道爆款榜，不写运营库。 */
+  const submitDistill = async () => {
+    if (distilling) return
+    if (!distillChannels.trim()) return flash('先贴至少一个 YouTube 对标频道链接、@handle 或频道 ID')
+    setDistilling(true)
+    setDistillNote('')
+    try {
+      if (youtubeKey.trim()) {
+        try { localStorage.setItem(YOUTUBE_KEY_STORAGE, youtubeKey.trim()) } catch { /* 存不了就只用于这一次 */ }
+      }
+      const result = await distillYouTubeChannels({
+        channels: distillChannels,
+        limit: Math.min(50, Math.max(5, Math.round(distillLimit || 30))),
+        ...(youtubeKey.trim() ? {apiKey: youtubeKey.trim()} : {}),
+      })
+      setDistillResult(result)
+      const sampled = result.channels.reduce((sum, channel) => sum + channel.sampled, 0)
+      const head = `蒸馏 ${result.channels.length} 个频道、${sampled} 条作品，爆款榜 ${result.viral.length} 条`
+      setDistillNote([head, ...result.warnings.slice(0, 3)].join(' · '))
+      flash(head)
+    } catch (failure) {
+      flash(`蒸馏失败：${failure instanceof Error ? failure.message : String(failure)}`)
+    } finally {
+      setDistilling(false)
+    }
+  }
+
   /** 小红书登录：弹出一个可见浏览器窗口让用户扫码，检测到登录后窗口自动关闭。 */
   const submitXhsLogin = async () => {
     if (xhsLoggingIn) return
@@ -508,6 +562,99 @@ export default function AnalyticsPage() {
         </div>
         {xhsLoginNote && <p className="an-hint">{xhsLoginNote}</p>}
         {collectNote ? <p className="an-hint">{collectNote}</p> : <p className="an-hint">第一次采集只记下平台累计值，第二天再采才有当天增量。</p>}
+      </section>
+
+      <section className="an-panel an-distill">
+        <div className="an-panel__head"><h2>YouTube 对标频道蒸馏</h2><span className="an-hint">贴对标频道链接、@handle 或频道 ID（每行一个，最多 5 个）；只读频道最近公开作品，按时长分档算播放中位数、标题句式与高频词，并排出跨频道爆款榜；与上方共用 YouTube API Key，不走第三方数据服务</span></div>
+        <div className="an-fields">
+          <label className="an-field"><span>采样作品数（每频道 5–50）</span>
+            <input
+              type="number"
+              min={5}
+              max={50}
+              value={distillLimit}
+              onChange={event => setDistillLimit(Number(event.target.value))}
+            />
+          </label>
+        </div>
+        <label className="an-field"><span>对标频道（每行一个）</span>
+          <textarea
+            rows={2}
+            value={distillChannels}
+            placeholder={'https://www.youtube.com/@handle\n@another-handle 或 UC 开头的频道 ID'}
+            onChange={event => setDistillChannels(event.target.value)}
+          />
+        </label>
+        <div className="an-form__actions">
+          <button type="button" className="an-btn an-btn--primary" disabled={distilling} onClick={() => { void submitDistill() }}>
+            {distilling ? '蒸馏中…' : '开始蒸馏'}
+          </button>
+        </div>
+        {distillNote && <p className="an-hint">{distillNote}</p>}
+        {!distillResult && <p className="an-hint">分档播放中位数比平均数更稳，避免一条爆款拉偏；播放量来自 YouTube Data API，收藏与转发官方不公开。</p>}
+        {distillResult && (
+          <div className="an-distill__result">
+            <div className="an-distill__channels">
+              {distillResult.channels.map(channel => {
+                const best = bestBucketId(channel)
+                return (
+                  <article key={channel.channelId} className="an-distill__card">
+                    <header className="an-distill__cardhead">
+                      <div>
+                        <h3>{channel.title}</h3>
+                        <span className="an-hint">{channel.channelId} · 粉丝 {fmtCount(channel.subscribers)} · 采样 {channel.sampled}{channel.videoCount !== null ? `/${channel.videoCount}` : ''} 条</span>
+                      </div>
+                      <div className="an-distill__kpi">
+                        <span>播放中位数<b>{fmtCount(channel.medianViews)}</b></span>
+                        <span>最高播放<b>{fmtCount(channel.maxViews)}</b></span>
+                      </div>
+                    </header>
+                    <table className="an-table an-distill__table">
+                      <thead><tr><th>时长分档</th><th>条数</th><th>播放中位数</th><th>最高播放</th></tr></thead>
+                      <tbody>
+                        {channel.buckets.map(bucket => (
+                          <tr key={bucket.id} className={bucket.id === best ? 'is-best' : undefined}>
+                            <td>{bucket.label}</td>
+                            <td>{bucket.count}</td>
+                            <td>{fmtCount(bucket.medianViews)}</td>
+                            <td>{fmtCount(bucket.maxViews)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {channel.patterns.length > 0 && (
+                      <div className="an-distill__chips"><span className="an-hint">标题句式</span>{channel.patterns.map(pattern => <span key={pattern.id} className="an-chip">{pattern.label} {pattern.count} 条（{Math.round(pattern.share * 100)}%）</span>)}</div>
+                    )}
+                    {channel.keywords.length > 0 && (
+                      <div className="an-distill__chips"><span className="an-hint">标题高频词</span>{channel.keywords.map(item => <span key={item.word} className="an-chip an-chip--soft">{item.word} ×{item.count}</span>)}</div>
+                    )}
+                    {channel.warnings.length > 0 && <p className="an-hint">{channel.warnings.slice(0, 2).join(' · ')}</p>}
+                  </article>
+                )
+              })}
+            </div>
+            <h3 className="an-distill__subhead">爆款榜 · 跨频道播放前 {distillResult.viral.length}</h3>
+            <table className="an-table an-distill__viral">
+              <thead><tr><th>#</th><th>标题</th><th>频道</th><th>时长</th><th>播放</th><th>点赞</th><th>评论</th><th>相对中位数</th><th>发布</th></tr></thead>
+              <tbody>
+                {distillResult.viral.map((video, index) => (
+                  <tr key={video.videoId} className={index === 0 ? 'is-best' : undefined}>
+                    <td>{index + 1}</td>
+                    <td className="an-distill__title"><a href={video.url} target="_blank" rel="noopener noreferrer">{video.title}</a></td>
+                    <td>{video.channelTitle}</td>
+                    <td>{fmtDuration(video.durationSec)}</td>
+                    <td>{fmtCount(video.views)}</td>
+                    <td>{fmtCount(video.likes)}</td>
+                    <td>{fmtCount(video.comments)}</td>
+                    <td>{video.viralMultiple === null ? '—' : `×${video.viralMultiple}`}</td>
+                    <td>{fmtDate(video.publishedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {distillResult.warnings.length > 0 && <p className="an-hint">{distillResult.warnings.slice(0, 4).join(' · ')}</p>}
+          </div>
+        )}
       </section>
 
       <section className="an-panel an-followers">
