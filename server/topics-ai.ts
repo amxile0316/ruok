@@ -21,16 +21,24 @@ import {
 const TEXT_PROTOCOLS = new Set(['chat', 'responses', 'anthropic']);
 const TOPIC_COUNT = 10;
 
+export type TopicModelCandidate = {
+  connectionId: ConnectionId;
+  name: string;
+  model: string;
+};
+
 export type TopicModelStatus = {
   available: boolean;
   connectionId?: ConnectionId;
   name?: string;
   model?: string;
   reason?: string;
+  candidates?: TopicModelCandidate[];
 };
 
-/** 找出第一条可用的纯文字模型接入：启用、API 模式、连接测试已通过，并且已经选定模型。 */
-export function topicModelStatus(): TopicModelStatus {
+/** 列出所有可用的纯文字模型接入：启用、API 模式、连接测试已通过，并且已经选定模型。 */
+function collectTopicModelCandidates() {
+  const candidates: TopicModelCandidate[] = [];
   let connectedWithoutModel = false;
   for (const id of CONNECTION_IDS) {
     const definition = connectionDefinition(id);
@@ -42,8 +50,32 @@ export function topicModelStatus(): TopicModelStatus {
       connectedWithoutModel = true;
       continue;
     }
-    return { available: true, connectionId: id, name: definition.name, model };
+    candidates.push({ connectionId: id, name: definition.name, model });
   }
+  return { candidates, connectedWithoutModel };
+}
+
+export function topicModelCandidates(): TopicModelCandidate[] {
+  return collectTopicModelCandidates().candidates;
+}
+
+/** 指定优先接入时，只使用那一家；没指定就按固定顺序取第一条可用的。 */
+export function topicModelStatus(preferredId?: string): TopicModelStatus {
+  const { candidates, connectedWithoutModel } = collectTopicModelCandidates();
+  if (preferredId) {
+    const picked = candidates.find(item => item.connectionId === preferredId);
+    if (picked) return { available: true, ...picked };
+    const known = CONNECTION_IDS.includes(preferredId as ConnectionId)
+      ? connectionDefinition(preferredId as ConnectionId).name
+      : '';
+    return {
+      available: false,
+      reason: known
+        ? `模型接入「${known}」还没接通或还没有选好模型，请到设置 → 接入检查`
+        : '所选模型接入不存在，请重新选择模型来源',
+    };
+  }
+  if (candidates.length) return { available: true, ...candidates[0] };
   return {
     available: false,
     reason: connectedWithoutModel
@@ -80,6 +112,7 @@ const inputSchema = z.object({
   angle: angleSchema,
   insight: insightSchema.nullish(),
   focusVideoId: z.string().max(120).optional(),
+  connectionId: z.string().max(60).optional(),
   seed: z.number().optional(),
 });
 
@@ -221,6 +254,7 @@ export type TopicAiInput = {
   angle?: unknown;
   insight?: unknown;
   focusVideoId?: unknown;
+  connectionId?: unknown;
   seed?: unknown;
 };
 
@@ -237,7 +271,8 @@ export async function generateTopicsWithAi(
   });
   if (!checked.success) throw Error('选题参数不正确：需要关键词、平台和角度，蒸馏依据格式要完整');
   const parsed = checked.data;
-  const status = topicModelStatus();
+  const preferred = typeof parsed.connectionId === 'string' && parsed.connectionId.trim() ? parsed.connectionId.trim() : undefined;
+  const status = topicModelStatus(preferred);
   if (!status.available || !status.connectionId) throw Error(status.reason ?? '还没有接通可用的模型 API');
   const prompt = promptOf({
     keyword: parsed.keyword,

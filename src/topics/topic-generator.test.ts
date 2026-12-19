@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {generateTopics, insightFromDistill, pickEvidence} from './topic-generator.ts'
-import {DISTILL_STORAGE, clearDistillResult, loadDistillHistory, loadDistillResult, saveDistillResult} from '../analytics/distill-store.ts'
+import {DISTILL_INPUT_STORAGE, DISTILL_STORAGE, clearDistillResult, loadDistillHistory, loadDistillInput, loadDistillResult, saveDistillInput, saveDistillResult} from '../analytics/distill-store.ts'
 import type {YouTubeDistillResult} from '../analytics/metrics-client.ts'
 
 function memoryStorage(seed: Record<string, string> = {}) {
@@ -159,6 +159,23 @@ test('蒸馏历史：保留最近多次供选题切换，同一份不重复，�
   // 最多保留 5 条
   for (let index = 0; index < 7; index += 1) saveDistillResult(distill({generatedAt: `2026-12-${10 + index}T06:00:00.000Z`}), storage)
   assert.equal(loadDistillHistory(storage).length, 5)
+})
+
+test('蒸馏输入记忆：频道与采样数可读回，采样数夹在 5–50，空频道不覆盖，坏数据返回 null', () => {
+  const storage = memoryStorage()
+  assert.equal(loadDistillInput(storage), null)
+  saveDistillInput({channels: '  @handle\nhttps://www.youtube.com/@other  ', limit: 18}, storage)
+  assert.deepEqual(loadDistillInput(storage), {channels: '@handle\nhttps://www.youtube.com/@other', limit: 18})
+  // 空频道不覆盖已有值；采样数越界会被夹到 5–50
+  saveDistillInput({channels: '   ', limit: 99}, storage)
+  saveDistillInput({channels: '@next', limit: 999}, storage)
+  assert.deepEqual(loadDistillInput(storage), {channels: '@next', limit: 50})
+  saveDistillInput({channels: '@next', limit: -3}, storage)
+  assert.deepEqual(loadDistillInput(storage), {channels: '@next', limit: 5})
+  storage.setItem(DISTILL_INPUT_STORAGE, '{broken')
+  assert.equal(loadDistillInput(storage), null)
+  storage.setItem(DISTILL_INPUT_STORAGE, JSON.stringify({channels: '', limit: 10}))
+  assert.equal(loadDistillInput(storage), null)
 })
 
 test('对标依据按关键词匹配挑选，选题卡附原视频链接；一键用这条出同款时整批引用指定爆款', () => {

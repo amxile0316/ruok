@@ -10,6 +10,17 @@ import { loadDistillHistory, type StoredDistill } from '@/analytics/distill-stor
 import './topics.css'
 
 const SAVED_KEY = 'ruok-topic-basket'
+const AI_SOURCE_KEY = 'ruok.topics.ai-connection.v1'
+
+const loadAiSource = (): string => {
+  try { return window.localStorage.getItem(AI_SOURCE_KEY) ?? '' } catch { return '' }
+}
+const saveAiSource = (connectionId: string) => {
+  try {
+    if (connectionId) window.localStorage.setItem(AI_SOURCE_KEY, connectionId)
+    else window.localStorage.removeItem(AI_SOURCE_KEY)
+  } catch { /* 存不下只影响下次默认选择 */ }
+}
 
 type SavedTopic = Pick<Topic, 'id' | 'title' | 'hook' | 'angle' | 'platform'> & { readonly savedAt: number; readonly evidence?: string; readonly evidenceUrl?: string }
 type TrendSourceOption = { readonly id: string; readonly name: string; readonly note: string }
@@ -49,6 +60,7 @@ export default function TopicsPage() {
   const [useInsight, setUseInsight] = useState(() => loadDistillHistory().length > 0)
   const [focusVideoId, setFocusVideoId] = useState('')
   const [modelStatus, setModelStatus] = useState<TopicModelStatus | null>(null)
+  const [aiConnectionId, setAiConnectionId] = useState(() => loadAiSource())
   const [aiBusy, setAiBusy] = useState(false)
   const [aiNote, setAiNote] = useState('')
   const [trendSources, setTrendSources] = useState<TrendSourceOption[]>([])
@@ -77,7 +89,16 @@ export default function TopicsPage() {
   }, [saved])
   useEffect(() => {
     let alive = true
-    void fetchTopicModelStatus().then(status => { if (alive) setModelStatus(status) })
+    void fetchTopicModelStatus().then(status => {
+      if (!alive) return
+      setModelStatus(status)
+      const candidates = status.candidates ?? []
+      if (!candidates.length) return
+      const saved = loadAiSource()
+      const picked = candidates.some(item => item.connectionId === saved) ? saved : candidates[0].connectionId
+      setAiConnectionId(picked)
+      saveAiSource(picked)
+    })
     return () => { alive = false }
   }, [])
 
@@ -155,13 +176,27 @@ export default function TopicsPage() {
     try {
       const status = await fetchTopicModelStatus()
       setModelStatus(status)
-      if (!status.available) {
+      const candidates = status.candidates ?? []
+      const chosen = candidates.some(item => item.connectionId === aiConnectionId)
+        ? aiConnectionId
+        : candidates[0]?.connectionId ?? ''
+      if (chosen && chosen !== aiConnectionId) {
+        setAiConnectionId(chosen)
+        saveAiSource(chosen)
+      }
+      if (!status.available && !chosen) {
         setAiNote(`${status.reason ?? '还没有接通模型'}；已用本机规则生成兜底。`)
         fallback()
         flash('未接通模型，已用规则生成兜底')
         return
       }
-      const result = await generateTopicsWithModel({ keyword, platform, angle, insight: activeInsight })
+      const result = await generateTopicsWithModel({
+        keyword,
+        platform,
+        angle,
+        insight: activeInsight,
+        ...(chosen ? { connectionId: chosen } : {}),
+      })
       setFocusVideoId('')
       setBatch(result.topics)
       const who = result.connection?.name ? `${result.connection.name}${result.connection.model ? ` · ${result.connection.model}` : ''}` : '模型'
@@ -352,11 +387,34 @@ export default function TopicsPage() {
             <Sparkles size={14} aria-hidden="true" />{aiBusy ? '模型生成中…' : '用模型生成 10 条'}
           </button>
         </div>
+        {(modelStatus?.candidates?.length ?? 0) > 1 && (
+          <label className="topics-field topics-ai-source">
+            <span>模型来源（切换后记住选择）</span>
+            <select
+              value={modelStatus?.candidates?.some(item => item.connectionId === aiConnectionId) ? aiConnectionId : modelStatus?.candidates?.[0]?.connectionId ?? ''}
+              onChange={event => {
+                const next = event.target.value
+                setAiConnectionId(next)
+                saveAiSource(next)
+                setAiNote('')
+              }}
+            >
+              {(modelStatus?.candidates ?? []).map(item => (
+                <option key={item.connectionId} value={item.connectionId}>{item.name} · {item.model}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <p className="topics-hint">
           {modelStatus === null
             ? '正在检查模型连接…未配置模型时规则生成照常可用。'
             : modelStatus.available
-              ? `模型生成已就绪：${modelStatus.name ?? '模型 API'}${modelStatus.model ? ` · ${modelStatus.model}` : ''}；生成 10 条带对标依据选题，失败会回落到规则生成。`
+              ? (() => {
+                  const picked = modelStatus.candidates?.find(item => item.connectionId === aiConnectionId)
+                  const name = picked?.name ?? modelStatus.name ?? '模型 API'
+                  const model = picked?.model ?? modelStatus.model ?? ''
+                  return `模型生成已就绪：${name}${model ? ` · ${model}` : ''}；生成 10 条带对标依据选题，失败会回落到规则生成。`
+                })()
               : `模型生成暂不可用：${modelStatus.reason ?? '还没有接通模型'}；不配置也能用上面的规则生成。`}
         </p>
         {aiNote && <p className="topics-note" role="status">{aiNote}</p>}

@@ -6,10 +6,13 @@
 import type {YouTubeDistillResult} from './metrics-client.ts'
 
 export const DISTILL_STORAGE = 'ruok.metrics.youtube-distill.v1'
+export const DISTILL_INPUT_STORAGE = 'ruok.metrics.youtube-distill-last.v1'
 /** 本机最多保留最近几次蒸馏，够切换对比又不至于把 localStorage 撑满。 */
 export const MAX_DISTILL_HISTORY = 5
 
 export type StoredDistill = {savedAt: number; result: YouTubeDistillResult}
+/** 上一次蒸馏填的频道与采样数，下次打开自动带出，省得反复贴长链接。 */
+export type DistillInput = {channels: string; limit: number}
 
 type StorageLike = {getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem?(key: string): void}
 
@@ -89,4 +92,36 @@ export function clearDistillResult(storage?: StorageLike) {
   const store = storageOf(storage)
   if (!store) return
   try { store.removeItem?.(DISTILL_STORAGE) } catch { /* ignore */ }
+}
+
+const clampDistillLimit = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.min(50, Math.max(5, Math.round(value))) : 30
+
+/** 读取上次蒸馏输入；没有或格式损坏时返回 null，不抛错。 */
+export function loadDistillInput(storage?: StorageLike): DistillInput | null {
+  const store = storageOf(storage)
+  if (!store) return null
+  try {
+    const raw = store.getItem(DISTILL_INPUT_STORAGE)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    const row = parsed as Record<string, unknown>
+    const channels = typeof row.channels === 'string' ? row.channels.trim() : ''
+    if (!channels) return null
+    return {channels, limit: clampDistillLimit(row.limit)}
+  } catch {
+    return null
+  }
+}
+
+/** 记住上次蒸馏输入；频道为空时不覆盖已有记录。 */
+export function saveDistillInput(input: DistillInput, storage?: StorageLike) {
+  const store = storageOf(storage)
+  if (!store) return
+  const channels = typeof input.channels === 'string' ? input.channels.trim() : ''
+  if (!channels) return
+  try {
+    store.setItem(DISTILL_INPUT_STORAGE, JSON.stringify({channels, limit: clampDistillLimit(input.limit)}))
+  } catch { /* 存不下只影响下次自动带出 */ }
 }

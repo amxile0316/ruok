@@ -7,7 +7,7 @@ import {useOperations} from '@/operations/useOperations.ts'
 import {appendProfileMemory} from '@/operations/model.ts'
 import BoardPanel from './BoardPanel.tsx'
 import {collectPlatformName,describeCollectConfig,describeDailyRun,describeStoredOutcome,loadDailyCollectConfigs,loadDailyCollectLastRun,mergeDailyOutcomes,removeDailyCollectConfig,runDailyCollect,saveDailyCollectConfig,saveDailyCollectLastRun,summarizeDailyCollect,type DailyCollectConfig,type DailyCollectOutcome,type StoredDailyRun} from './daily-collect.ts'
-import {saveDistillResult} from './distill-store.ts'
+import {loadDistillInput,saveDistillInput,saveDistillResult} from './distill-store.ts'
 import './analytics.css'
 
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`
@@ -114,8 +114,8 @@ export default function AnalyticsPage() {
   const [dailyLast, setDailyLast] = useState<StoredDailyRun | null>(() => loadDailyCollectLastRun())
   const [dailyEdit, setDailyEdit] = useState<{platform: DailyCollectConfig['platform']; targets: string; uid: string} | null>(null)
   const [dailyRetry, setDailyRetry] = useState<DailyCollectConfig['platform'] | ''>('')
-  const [distillChannels, setDistillChannels] = useState('')
-  const [distillLimit, setDistillLimit] = useState(30)
+  const [distillChannels, setDistillChannels] = useState(() => loadDistillInput()?.channels ?? '')
+  const [distillLimit, setDistillLimit] = useState(() => loadDistillInput()?.limit ?? 30)
   const [distilling, setDistilling] = useState(false)
   const [distillNote, setDistillNote] = useState('')
   const [distillResult, setDistillResult] = useState<YouTubeDistillResult | null>(null)
@@ -517,7 +517,9 @@ export default function AnalyticsPage() {
   /** 对标频道蒸馏：只读频道最近公开作品，按分档算播放中位数、标题句式与跨频道爆款榜，不写运营库。 */
   const submitDistill = async () => {
     if (distilling) return
-    if (!distillChannels.trim()) return flash('先贴至少一个 YouTube 对标频道链接、@handle 或频道 ID')
+    const channels = distillChannels.trim()
+    if (!channels) return flash('先贴至少一个 YouTube 对标频道链接、@handle 或频道 ID')
+    const limit = Math.min(50, Math.max(5, Math.round(distillLimit || 30)))
     setDistilling(true)
     setDistillNote('')
     try {
@@ -525,11 +527,12 @@ export default function AnalyticsPage() {
         try { localStorage.setItem(YOUTUBE_KEY_STORAGE, youtubeKey.trim()) } catch { /* 存不了就只用于这一次 */ }
       }
       const result = await distillYouTubeChannels({
-        channels: distillChannels,
-        limit: Math.min(50, Math.max(5, Math.round(distillLimit || 30))),
+        channels,
+        limit,
         ...(youtubeKey.trim() ? {apiKey: youtubeKey.trim()} : {}),
       })
       setDistillResult(result)
+      saveDistillInput({channels, limit})
       saveDistillResult(result)
       const sampled = result.channels.reduce((sum, channel) => sum + channel.sampled, 0)
       const head = `蒸馏 ${result.channels.length} 个频道、${sampled} 条作品，爆款榜 ${result.viral.length} 条（已存为智能选题的对标依据）`
@@ -795,6 +798,7 @@ export default function AnalyticsPage() {
           <button type="button" className="an-btn an-btn--primary" disabled={distilling} onClick={() => { void submitDistill() }}>
             {distilling ? '蒸馏中…' : '开始蒸馏'}
           </button>
+          <span className="an-hint">上次填的频道与采样数会自动记住，下次打开直接带出。</span>
         </div>
         {distillNote && <p className="an-hint">{distillNote}</p>}
         {!distillResult && <p className="an-hint">分档播放中位数比平均数更稳，避免一条爆款拉偏；播放量来自 YouTube Data API，收藏与转发官方不公开。</p>}

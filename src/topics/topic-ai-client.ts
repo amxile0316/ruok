@@ -5,12 +5,20 @@
 import type { FetchLike } from '../analytics/metrics-client.ts'
 import type { Topic, TopicAngle, TopicInsight, TopicPlatform } from './topic-generator.ts'
 
+export type TopicModelCandidate = {
+  connectionId: string
+  name: string
+  model: string
+}
+
 export type TopicModelStatus = {
   available: boolean
   connectionId?: string
   name?: string
   model?: string
   reason?: string
+  /** 所有可用的纯文字模型接入；多于一家时选题页可以切换模型来源。 */
+  candidates?: TopicModelCandidate[]
 }
 
 export type TopicModelResult = {
@@ -32,7 +40,7 @@ export async function fetchTopicModelStatus(fetchImpl: FetchLike = fetch): Promi
 }
 
 export async function generateTopicsWithModel(
-  input: { keyword: string; platform: TopicPlatform; angle: TopicAngle; insight: TopicInsight | null; focusVideoId?: string },
+  input: { keyword: string; platform: TopicPlatform; angle: TopicAngle; insight: TopicInsight | null; focusVideoId?: string; connectionId?: string },
   fetchImpl: FetchLike = fetch,
 ): Promise<TopicModelResult> {
   const response = await fetchImpl('/api/metrics/topics/generate', {
@@ -44,6 +52,7 @@ export async function generateTopicsWithModel(
       angle: input.angle,
       insight: input.insight,
       ...(input.focusVideoId ? { focusVideoId: input.focusVideoId } : {}),
+      ...(input.connectionId ? { connectionId: input.connectionId } : {}),
     }),
   })
   const data = await response.json() as { ok?: boolean; result?: TopicModelResult; error?: string }

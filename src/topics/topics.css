@@ -154,6 +154,7 @@ html[data-ui-theme=warm] .topics-chip[aria-pressed="true"] { color: var(--ruok-a
 }
 
 .topics-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.topics-ai-source { margin-top: 14px; }
 .topics-go {
   display: inline-flex;
   align-items: center;

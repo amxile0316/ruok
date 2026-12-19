@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { defaultConnection } from '../shared/agent-connections.ts';
-import { generateTopicsWithAi, topicModelStatus, topicsFromModelText } from './topics-ai.ts';
+import { generateTopicsWithAi, topicModelCandidates, topicModelStatus, topicsFromModelText } from './topics-ai.ts';
 import { insightFromDistill, type TopicInsight } from '../src/topics/topic-generator.ts';
 import type { YouTubeDistillResult } from '../src/analytics/metrics-client.ts';
 
@@ -36,6 +36,10 @@ function fixture(configs: Record<string, unknown> | null, work: (deps: { fetcher
 
 const kimiConfig = (patch: Record<string, unknown> = {}) => ({
   kimi: { ...defaultConnection('kimi'), mode: 'api', enabled: true, connected: true, hasKey: true, model: 'kimi-k2', ...patch },
+});
+
+const qwenConfig = (patch: Record<string, unknown> = {}) => ({
+  qwen: { ...defaultConnection('qwen'), mode: 'api', enabled: true, connected: true, hasKey: true, model: 'default', ...patch },
 });
 
 const distill = (): YouTubeDistillResult => ({
@@ -79,6 +83,37 @@ test('模型连接状态：优先选已接通且选了模型的文字接入，�
     assert.equal(ready.connectionId, 'kimi');
     assert.equal(ready.name, 'Kimi');
     assert.equal(ready.model, 'kimi-k2');
+    assert.deepEqual(topicModelCandidates().map(item => item.connectionId), ['kimi']);
+  });
+});
+
+test('模型来源可切换：多家接入时按选择调用千问 API，保存候选清单，指定未接通接入报中文原因', async () => {
+  await fixture({ ...kimiConfig(), ...qwenConfig() }, async () => {
+    const candidates = topicModelCandidates();
+    assert.deepEqual(candidates.map(item => item.connectionId), ['kimi', 'qwen']);
+    assert.equal(candidates[1].name, 'Qwen Code');
+    assert.equal(candidates[1].model, 'qwen4-max', 'API 模式 default 回落到 Qwen 默认清单模型');
+    assert.equal(topicModelStatus('qwen').connectionId, 'qwen');
+    assert.equal(topicModelStatus().connectionId, 'kimi', '没指定时仍按固定顺序取第一条');
+    assert.match(String(topicModelStatus('deepseek').reason), /还没接通/);
+    assert.match(String(topicModelStatus('nope').reason), /不存在/);
+
+    let received: { url: string; body: any } | null = null;
+    const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+      received = { url: String(input), body: JSON.parse(String(init?.body)) };
+      return Response.json({ choices: [{ message: { content: JSON.stringify([{ title: '千问生成的选题', hook: '开场', outline: ['一', '二'], evidence: '' }]) } }] });
+    }) as typeof fetch;
+    const result = await generateTopicsWithAi(
+      { keyword: 'AI 视频', platform: 'douyin', angle: 'checklist', connectionId: 'qwen' },
+      { store: { read: async () => 'fixture-key', write: async () => {}, remove: async () => {} }, fetcher },
+    );
+    assert.ok(received);
+    assert.match(received!.url, /^https:\/\/token-plan\.maas\.qianwenaiapi\.com\/compatible-mode\/v1\/chat\/completions$/);
+    assert.equal(received!.body.model, 'qwen4-max');
+    assert.equal(result.connection.id, 'qwen');
+    assert.equal(result.connection.name, 'Qwen Code');
+    assert.equal(result.connection.model, 'qwen4-max');
+    assert.equal(result.topics[0].title, '千问生成的选题');
   });
 });
 

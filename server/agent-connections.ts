@@ -330,7 +330,8 @@ function failureCode(error:unknown,message:string):AgentFailureCode{const code=(
 function modelFromConfig(id:ConnectionId,config:ConnectionConfig,requested?:string){
  const selected=requested&&requested!=='default'?requested:config.model;
  const declared=connectionDefinition(id).defaultModels??[];
- if(selected==='default')return config.models.find(m=>m.isDefault)?.id||declared.find(m=>m.isDefault)?.id||'default';
+ // CLI/ACP 的 default 表示交给智能体自己选模型（Qwen Code 的 ACP 模型 id 带 (openai) 后缀，RUOK 这里不能替它填）；API 模式才回落到声明的默认模型。
+ if(selected==='default')return config.models.find(m=>m.isDefault)?.id||(config.mode==='cli'?'default':declared.find(m=>m.isDefault)?.id||'default');
  // 方舟支持自定义接入点 id：声明了默认清单就不再回落到默认模型。
  if(declared.length)return selected;
  return config.models.length&&!config.models.some(m=>m.id===selected)?config.models.find(m=>m.isDefault)?.id||'default':selected;

@@ -8,7 +8,7 @@ import { collectMetrics, recentCollectRuns } from './metrics/collect.ts';
 import { runXhsLogin } from './metrics/collectors/xhs.ts';
 import { distillYouTubeChannels } from './metrics/collectors/youtube-distill.ts';
 import { writeFollower } from './metrics/followers.ts';
-import { generateTopicsWithAi, topicModelStatus } from './topics-ai.ts';
+import { generateTopicsWithAi, topicModelCandidates, topicModelStatus } from './topics-ai.ts';
 import { SNAPSHOT_COLUMNS } from './metrics/schema.ts';
 import { METRIC_SOURCES, type MetricsSource } from '../src/analytics/model.ts';
 
@@ -192,7 +192,7 @@ export async function handleMetricsApi(req: IncomingMessage, res: ServerResponse
       return sendJson(res, 200, { ok: true, result: await runXhsLogin() });
     }
     if (parts[0] === 'topics' && parts[1] === 'model' && parts.length === 2 && req.method === 'GET') {
-      return sendJson(res, 200, { ok: true, result: topicModelStatus() });
+      return sendJson(res, 200, { ok: true, result: { ...topicModelStatus(), candidates: topicModelCandidates() } });
     }
     if (parts[0] === 'topics' && parts[1] === 'generate' && parts.length === 2 && req.method === 'POST') {
       return sendJson(res, 200, { ok: true, result: await generateTopicsWithAi(await bodyJson(req)) });

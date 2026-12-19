@@ -27,7 +27,14 @@ export const CONNECTION_DEFINITIONS:readonly ConnectionDefinition[] = [
  {id:'copilot',filmMinimumVersion:'0.0.397',upgradeCommand:'npm install -g @github/copilot',name:'GitHub Copilot',kind:'agent',baseUrl:'',hosts:[],protocol:'pending',cliNames:['copilot'],heavySupported:true,acpArgs:['--acp','--stdio'],loginArgs:['login'],installCommand:'npm install -g @github/copilot',acpVerification:'docs',acpNote:'官方文档已核实，未实机验证',apiReason:'使用本机 Copilot 登录，通用 API 待适配',page:'https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server'},
  {id:'cursor',name:'Cursor',kind:'agent',baseUrl:'',hosts:[],protocol:'pending',cliNames:['agent','cursor-agent'],heavySupported:true,acpArgs:['acp'],loginArgs:['login'],logoutArgs:['logout'],authStatusArgs:['status'],installCommand:'curl https://cursor.com/install -fsS | bash',acpVerification:'docs',acpNote:'官方文档已核实，未实机验证',apiReason:'使用本机 Cursor 登录，通用 API 待适配',page:'https://cursor.com/docs/cli/acp'},
  {id:'opencode',name:'OpenCode',kind:'agent',baseUrl:'',hosts:[],protocol:'pending',cliNames:['opencode'],heavySupported:true,acpArgs:['acp'],loginArgs:['auth','login'],logoutArgs:['auth','logout'],authStatusArgs:['auth','list'],installCommand:'curl -fsSL https://opencode.ai/install | bash',acpVerification:'docs',acpNote:'官方文档已核实，未实机验证',apiReason:'在 OpenCode 自己的终端配置服务商',page:'https://opencode.ai/docs/acp/'},
- {id:'qwen',filmMinimumVersion:'0.6.1',upgradeCommand:'npm install -g @qwen-code/qwen-code@latest',name:'Qwen Code',kind:'agent',baseUrl:'',hosts:[],protocol:'pending',cliNames:['qwen'],heavySupported:true,acpArgs:['--acp'],loginArgs:[],loginHint:'终端打开后输入 /auth',installCommand:'npm install -g @qwen-code/qwen-code@latest',acpVerification:'docs',acpNote:'官方文档已核实，未实机验证',apiReason:'在 Qwen Code 自己的终端配置服务商',page:'https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/'},
+ {id:'qwen',filmMinimumVersion:'0.6.1',upgradeCommand:'npm install -g @qwen-code/qwen-code@latest',name:'Qwen Code',kind:'agent',baseUrl:'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1',hosts:['token-plan.maas.qianwenaiapi.com','maas.qianwenaiapi.com','cn-beijing.maas.qianwenaiapi.com','dashscope.aliyuncs.com'],protocol:'chat',cliNames:['qwen'],heavySupported:true,acpArgs:['--acp'],loginArgs:[],loginHint:'终端打开后输入 /auth',installCommand:'npm install -g @qwen-code/qwen-code@latest',acpVerification:'local',acpNote:'本机 ACP 与千问 Token Plan 对话已实机验证；真实出片待验收',defaultModels:[
+  {id:'qwen4-max',name:'Qwen4 Max',isDefault:true},
+  {id:'qwen3.8-max',name:'Qwen3.8 Max'},
+  {id:'qwen3.8-flash',name:'Qwen3.8 Flash'},
+  {id:'qwen3.7-plus',name:'Qwen3.7 Plus'},
+  {id:'qwen3.7-max',name:'Qwen3.7 Max'},
+  {id:'qwen3.6-flash',name:'Qwen3.6 Flash'},
+ ],page:'https://platform.qianwenai.com/home/api-keys?region=cn-beijing'},
  /**
   * 豆包 · 火山方舟：官方只提供 HTTPS 接口，没有命令行，所以 heavySupported 为 false，只能填 API 密钥。
   * 方舟的 OpenAI 兼容接口不保证提供 /models 列表，这里按火山方舟文档（模型列表与对话 API 页）内置一份默认清单；
