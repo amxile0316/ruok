@@ -201,20 +201,23 @@ function writeBmp24(rgba, width, height, target) {
 }
 
 async function buildSidebar(master) {
-  const width = 164, height = 314;
-  const background = Buffer.from(`<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+  // NSIS MUI 侧边图固定为 164×314 且不感知 DPI，高缩放屏会被系统放大；
+  // 这里按 2× 画布合成再高质量下采样，并放大底部英文小字，减轻放大后的锯齿和模糊。
+  const width = 164, height = 314, scale = 2;
+  const w = width * scale, h = height * scale;
+  const background = Buffer.from(`<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#1b2c29"/><stop offset="0.55" stop-color="#101a18"/><stop offset="1" stop-color="#080d0c"/>
     </linearGradient></defs>
-    <rect width="${width}" height="${height}" fill="url(#g)"/>
-    <path d="M24 246 H140" stroke="#d8b77b" stroke-opacity=".45"/>
-    <text x="82" y="276" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="700" letter-spacing="3" fill="#e6c489">RUOK</text>
-    <text x="82" y="294" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="8" letter-spacing="1.5" fill="#8ba39b">LOCAL VIDEO STUDIO</text>
+    <rect width="${w}" height="${h}" fill="url(#g)"/>
+    <path d="M${24 * scale} ${246 * scale} H${140 * scale}" stroke="#d8b77b" stroke-opacity=".45" stroke-width="${scale}"/>
+    <text x="${w / 2}" y="${276 * scale}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="${23 * scale}" font-weight="700" letter-spacing="${3 * scale}" fill="#e6c489">RUOK</text>
+    <text x="${w / 2}" y="${294 * scale}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" letter-spacing="${1.5 * scale}" fill="#9fb8b0">LOCAL VIDEO STUDIO</text>
   </svg>`);
-  const icon = await sharp(master).resize(104, 104, { fit: 'contain', kernel: 'lanczos3', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
-  const png = await sharp(background).composite([{ input: icon, left: 30, top: 62 }]).png().toBuffer();
-  const { data } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  writeBmp24(data, width, height, path.join(installerDir, 'sidebar.bmp'));
+  const icon = await sharp(master).resize(104 * scale, 104 * scale, { fit: 'contain', kernel: 'lanczos3', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+  const png = await sharp(background).composite([{ input: icon, left: 30 * scale, top: 62 * scale }]).png().toBuffer();
+  const { data, info } = await sharp(png).resize(width, height, { kernel: 'lanczos3', fit: 'fill' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  writeBmp24(data, info.width, info.height, path.join(installerDir, 'sidebar.bmp'));
 }
 
 const master = await transparentMaster();

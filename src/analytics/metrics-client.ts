@@ -111,7 +111,19 @@ export type BoardWork = {
   engagementRate: number | null
   day: string
 }
-export type BoardHealth = {staleWorks: number; titleFallbackWorks: number; lastCollectedAt: string | null; emptyDays: number}
+export type BoardPlatformFreshness = {platform: string; platformName: string; lastDay: string; daysSince: number}
+export type BoardHealth = {
+  staleWorks: number
+  titleFallbackWorks: number
+  lastCollectedAt: string | null
+  emptyDays: number
+  /** 全库最近一天有数据的日期；空库为 null */
+  lastDataDay: string | null
+  /** 0 = 今天已有数据；1 = 今天还没采；≥2 = 断档天数；空库为 null */
+  daysSinceLastData: number | null
+  /** 每个平台最近一天，按断档天数从大到小 */
+  platformFreshness: BoardPlatformFreshness[]
+}
 
 /** 服务端 GET /api/metrics/board 的返回结构，字段名以 server/metrics-board.ts 为准。 */
 export type Board = {

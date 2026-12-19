@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useState} from 'react'
+import {Link} from 'react-router'
 import {PLATFORMS} from './model.ts'
 import {fetchBoard,type Board,type BoardPlatform,type BoardTrendPoint,type BoardWork} from './metrics-client.ts'
 
@@ -13,6 +14,21 @@ function ringOf(delta: number | null) {
   return delta > 0
     ? {text: `▲ 上升 ${(delta * 100).toFixed(1)}%`, tone: 'up'}
     : {text: `▼ 下降 ${(Math.abs(delta) * 100).toFixed(1)}%`, tone: 'down'}
+}
+
+/** 采集断档提醒：按最近数据日距今天数给出四种状态，避免把空档误读成「播放跌到 0」。 */
+function gapNotice(board: Board): {tone: 'ok' | 'warn' | 'alert' | 'empty'; title: string; text: string} {
+  const {daysSinceLastData, lastDataDay} = board.health
+  if (lastDataDay === null || daysSinceLastData === null) {
+    return {tone: 'empty', title: '还没有运营数据', text: '先做一次平台采集、手动录入或 CSV 导入，看板才有可分析的数据。'}
+  }
+  if (daysSinceLastData === 0) {
+    return {tone: 'ok', title: '今天已有数据', text: `最近数据日 ${lastDataDay}，当天增量口径正常。`}
+  }
+  if (daysSinceLastData === 1) {
+    return {tone: 'warn', title: '今天还没采集', text: `最近数据日是昨天（${lastDataDay}）；今天采一次才能得到今天的「当天新增」。`}
+  }
+  return {tone: 'alert', title: `采集断档 ${daysSinceLastData} 天`, text: `最近一次数据是 ${lastDataDay}；期间的新增会挤在下次采集的区间里，趋势会缺日。`}
 }
 
 const CARDS: {key: 'views' | 'interaction' | 'engagementRate' | 'follows'; label: string; format: (value: number | null) => string}[] = [
@@ -219,12 +235,29 @@ export default function BoardPanel() {
 
             <section className="an-panel">
               <div className="an-panel__head"><h2>数据健康</h2><span className="an-hint">空白天数 = 区间内没有任何数据的天数</span></div>
+              {(() => {
+                const notice = gapNotice(board)
+                return (
+                  <div className={`bd-gap bd-gap--${notice.tone}`} role="status">
+                    <div>
+                      <b>{notice.title}</b>
+                      <p>{notice.text}</p>
+                    </div>
+                    <Link className="an-btn" to="/analytics?view=analysis">去每日采集</Link>
+                  </div>
+                )
+              })()}
               <dl className="an-facts">
                 <div><dt>超过 14 天未回填</dt><dd>{board.health.staleWorks} 条作品</dd></div>
                 <div><dt>标题兜底的作品</dt><dd>{board.health.titleFallbackWorks} 条</dd></div>
                 <div><dt>最近采集时间</dt><dd>{board.health.lastCollectedAt ? board.health.lastCollectedAt.slice(0, 16).replace('T', ' ') : '还没有采集记录'}</dd></div>
                 <div><dt>区间空白天数</dt><dd>{board.health.emptyDays} / {board.range.days} 天</dd></div>
               </dl>
+              {board.health.platformFreshness.length > 0 && (
+                <p className="an-hint">
+                  各平台最近数据日：{board.health.platformFreshness.map(item => `${item.platformName} ${item.lastDay}${item.daysSince > 0 ? `（${item.daysSince} 天前）` : '（今天）'}`).join(' · ')}
+                </p>
+              )}
               {board.health.titleFallbackWorks > 0 && <p className="an-hint">标题兜底的作品没有平台作品 ID：同一天同标题会被合并成一条，补上 ID 最稳。</p>}
               {board.health.emptyDays === board.range.days && (
                 <p className="an-hint">服务端还没有入库数据，先手动录入或用 CSV 导入；导入后在「分析」标签里能按作品看指标。</p>

@@ -1,8 +1,26 @@
 // Added by the RUOK fork on 2026-11-17: 智能选题, local rules only (no network, no model call).
 /** The rule engine behind 智能选题: a keyword, a platform and an angle become a batch of shootable topics. */
+import type {YouTubeDistillResult} from '../analytics/metrics-client.ts'
 
 export type TopicPlatform = 'xiaohongshu' | 'douyin' | 'shipinhao' | 'bilibili'
 export type TopicAngle = 'checklist' | 'review' | 'contrarian' | 'pitfall' | 'tutorial'
+
+/** 从真实采集的对标蒸馏里提炼出的参考依据；可选，不传就像以前一样只按规则生成。 */
+export type TopicInsight = {
+  /** 摘要来源，例如「YouTube 对标蒸馏 · 1 个频道 15 条作品」 */
+  readonly source: string
+  readonly channels: readonly string[]
+  readonly viral: readonly {
+    readonly title: string
+    readonly channelTitle: string
+    readonly views: number | null
+    readonly viralMultiple: number | null
+    readonly bucketLabel: string
+    readonly durationSec: number | null
+  }[]
+  readonly keywords: readonly {readonly word: string; readonly count: number}[]
+  readonly bestBucket: {readonly label: string; readonly medianViews: number | null; readonly count: number} | null
+}
 
 export type Topic = {
   readonly id: string
@@ -13,6 +31,8 @@ export type Topic = {
   readonly platform: TopicPlatform
   /** How long the finished clip should run. */
   readonly duration: string
+  /** 这条选题引用的对标数据依据；没有参考蒸馏时省略。 */
+  readonly evidence?: string
 }
 
 export const TOPIC_PLATFORMS: readonly { readonly id: TopicPlatform; readonly name: string; readonly note: string }[] = [
@@ -110,7 +130,67 @@ const TITLE_PATTERNS: Readonly<Record<TopicPlatform, readonly ((k: string, n: nu
   ],
 }
 
-export function generateTopics(keyword: string, platform: TopicPlatform, angle: TopicAngle, seed: number): Topic[] {
+const compactViews = (value: number | null) => (value === null ? '—' : value >= 10000 ? `${(value / 10000).toFixed(1)} 万` : String(value))
+
+/** 把一次 YouTube 对标蒸馏压成选题可引用的依据；没有任何可用数据时返回 null。 */
+export function insightFromDistill(result: YouTubeDistillResult): TopicInsight | null {
+  const channels = result.channels
+  const sampled = channels.reduce((sum, channel) => sum + (channel.sampled || 0), 0)
+  const viral = result.viral.slice(0, 10).map(video => ({
+    title: video.title,
+    channelTitle: video.channelTitle,
+    views: video.views,
+    viralMultiple: video.viralMultiple,
+    bucketLabel: video.bucketLabel,
+    durationSec: video.durationSec,
+  }))
+  const keywordTotals = new Map<string, number>()
+  for (const channel of channels) {
+    for (const item of channel.keywords) keywordTotals.set(item.word, (keywordTotals.get(item.word) ?? 0) + item.count)
+  }
+  const keywords = [...keywordTotals]
+    .map(([word, count]) => ({word, count}))
+    .sort((a, b) => b.count - a.count || a.word.localeCompare(b.word))
+    .slice(0, 12)
+  // 最值得做的时长档位：优先选样本 ≥2 的档位，避免「单条视频」把中位数带偏；都只有 1 条时才退回全部档位
+  const sampleBuckets = channels
+    .flatMap(channel => channel.buckets)
+    .filter(bucket => bucket.count > 0 && bucket.medianViews !== null)
+  const robust = sampleBuckets.filter(bucket => bucket.count >= 2)
+  const pool = robust.length ? robust : sampleBuckets
+  let bestBucket: TopicInsight['bestBucket'] = null
+  for (const bucket of pool) {
+    if (!bestBucket || (bucket.medianViews ?? -1) > (bestBucket.medianViews ?? -1)) {
+      bestBucket = {label: bucket.label, medianViews: bucket.medianViews, count: bucket.count}
+    }
+  }
+  if (!channels.length && !viral.length && !keywords.length) return null
+  return {
+    source: `YouTube 对标蒸馏 · ${channels.length} 个频道 ${sampled} 条作品`,
+    channels: channels.map(channel => channel.title),
+    viral,
+    keywords,
+    bestBucket,
+  }
+}
+
+/** 每条选题按序轮流引用爆款榜里的真实数据，避免整批都用同一条依据。 */
+function evidenceFor(insight: TopicInsight, index: number): string {
+  const parts: string[] = []
+  const video = insight.viral.length ? insight.viral[index % insight.viral.length] : null
+  if (video) {
+    const multiple = video.viralMultiple !== null ? `，中位数的 ${video.viralMultiple} 倍` : ''
+    parts.push(`参考对标爆款《${video.title}》（${video.channelTitle}，${compactViews(video.views)} 播放${multiple}）`)
+  }
+  if (index === 0 && insight.bestBucket && insight.bestBucket.medianViews !== null) {
+    parts.push(`对标${insight.bestBucket.label}档播放中位数 ${compactViews(insight.bestBucket.medianViews)}（${insight.bestBucket.count} 条）`)
+  }
+  const top = insight.keywords.slice(0, 3)
+  if (top.length) parts.push(`对标高频词：${top.map(item => `${item.word}×${item.count}`).join('、')}`)
+  return parts.join('；')
+}
+
+export function generateTopics(keyword: string, platform: TopicPlatform, angle: TopicAngle, seed: number, insight: TopicInsight | null = null): Topic[] {
   const key = keyword.trim() || '这个主题'
   const next = random(seed + 17)
   const patterns = TITLE_PATTERNS[platform]
@@ -126,6 +206,7 @@ export function generateTopics(keyword: string, platform: TopicPlatform, angle: 
     const title = pattern(key, count, pick(words, next), step, step2, next)
     if (used.has(title)) continue
     used.add(title)
+    const evidence = insight ? evidenceFor(insight, index) : ''
     topics.push({
       id: `${seed}-${index}-${platform}-${angle}`,
       title,
@@ -134,6 +215,7 @@ export function generateTopics(keyword: string, platform: TopicPlatform, angle: 
       angle,
       platform,
       duration: DURATIONS[platform],
+      ...(evidence ? {evidence} : {}),
     })
   }
   return topics

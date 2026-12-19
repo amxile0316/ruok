@@ -242,6 +242,26 @@ html[data-ui-theme=warm] .topics-icon:hover { color: var(--ruok-accent-text); }
 .topics-icon--go { color: var(--ruok-accent-hi); border-color: var(--ruok-accent); background: var(--ruok-accent-soft); }
 html[data-ui-theme=warm] .topics-icon--go { color: var(--ruok-accent-text); }
 
+/* 对标依据（来自 YouTube 蒸馏）与每条选题的依据说明（2026-12-19） */
+.topics-inline-link { color: var(--ruok-accent-hi); text-decoration: underline; text-underline-offset: 2px; }
+html[data-ui-theme=warm] .topics-inline-link { color: var(--ruok-accent-text); }
+.topics-insight { display: grid; gap: 9px; padding: 12px 13px; border: 1px solid var(--tp-line-2); border-radius: var(--rk-r-3, 10px); background: var(--tp-raise); }
+.topics-insight__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.topics-insight__toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ruok-ink-2); cursor: pointer; }
+.topics-insight__toggle input { accent-color: var(--ruok-accent); }
+.topics-insight__viral { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.topics-insight__viral li { display: grid; gap: 2px; padding: 6px 9px; border-radius: var(--rk-r-2, 6px); background: var(--tp-field); }
+.topics-insight__viral span { font-size: 12.5px; line-height: 1.5; color: var(--ruok-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topics-insight__viral em { font-style: normal; font-size: 11.5px; color: var(--ruok-muted); }
+.topics-insight__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.topics-insight__chips .topics-hint { margin: 0 4px 0 0; }
+.topics-insight__chips .topics-chip { padding: 4px 10px; font-size: 11.5px; cursor: pointer; }
+.topics-insight__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.topics-insight__actions .topics-ghost { padding: 7px 12px; font-size: 12.5px; }
+.topics-insight .topics-hint { margin: 0; }
+.topics-evidence { display: flex; align-items: flex-start; gap: 7px; margin: 0 0 10px; padding: 7px 9px; border-left: 2px solid var(--ruok-accent); border-radius: 0 var(--rk-r-2, 6px) var(--rk-r-2, 6px) 0; background: var(--tp-raise); font-size: 12px; line-height: 1.6; color: var(--ruok-ink-2); }
+.topics-evidence svg { flex: none; margin-top: 3px; color: var(--ruok-accent-text); }
+
 @media (max-width: 640px) {
   .topics-page { padding: 24px 16px 40px; }
   .topics-head { flex-direction: column; }

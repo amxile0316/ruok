@@ -52,7 +52,10 @@ test('空库：卡片全 0、环比 null、趋势与空白天数全 null', () =>
     assert.ok(board.trend.every(point => point.views === null && point.interaction === null && point.follows === null));
     assert.deepEqual(board.platforms, []);
     assert.deepEqual(board.topWorks, []);
-    assert.deepEqual(board.health, { staleWorks: 0, titleFallbackWorks: 0, lastCollectedAt: null, emptyDays: 7 });
+    assert.deepEqual(board.health, {
+      staleWorks: 0, titleFallbackWorks: 0, lastCollectedAt: null, emptyDays: 7,
+      lastDataDay: null, daysSinceLastData: null, platformFreshness: [],
+    });
   } finally {
     f.done();
   }
@@ -193,6 +196,32 @@ test('数据健康：超过 14 天未回填的作品跨区间也要算进来', (
     assert.equal(board.health.staleWorks, 1);
     assert.equal(board.health.titleFallbackWorks, 0);
     assert.match(String(board.health.lastCollectedAt), /^\d{4}-\d{2}-\d{2}T/);
+  } finally {
+    f.done();
+  }
+});
+
+test('采集断档：最近数据日、断档天数与各平台新鲜度按今天算', () => {
+  const f = fixture();
+  try {
+    upsertRows([
+      note({ day: '2026-12-10', platform: 'B站', platformWorkId: 'v-1', views: 100, likes: 1 }),
+      note({ day: '2026-12-12', platform: '小红书', platformWorkId: 'note-1', views: 200, likes: 2 }),
+    ], 'csv');
+    const gap = buildBoard({ days: 7, today: '2026-12-13' });
+    assert.equal(gap.health.lastDataDay, '2026-12-12');
+    assert.equal(gap.health.daysSinceLastData, 1);
+    assert.deepEqual(gap.health.platformFreshness, [
+      { platform: 'bilibili', platformName: 'B 站', lastDay: '2026-12-10', daysSince: 3 },
+      { platform: 'xiaohongshu', platformName: '小红书', lastDay: '2026-12-12', daysSince: 1 },
+    ]);
+
+    // 当天已采：断档 0 天；平台过滤只算该平台
+    upsertRows([note({ day: '2026-12-13', platform: '小红书', platformWorkId: 'note-1', views: 50, likes: 1 })], 'csv');
+    const fresh = buildBoard({ days: 7, today: '2026-12-13', platform: '小红书' });
+    assert.equal(fresh.health.lastDataDay, '2026-12-13');
+    assert.equal(fresh.health.daysSinceLastData, 0);
+    assert.deepEqual(fresh.health.platformFreshness, [{ platform: 'xiaohongshu', platformName: '小红书', lastDay: '2026-12-13', daysSince: 0 }]);
   } finally {
     f.done();
   }

@@ -1,11 +1,13 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
-import {Link, useNavigate} from 'react-router'
+import {Link, useLocation, useNavigate} from 'react-router'
 import {attribute,captureMetrics,emptyWork,METRICS_STALE_DAYS,metricsOf,parseCsv,pendingMetrics,PLATFORMS,staleWorks,summarize,suggestions,trend,type Work} from './model.ts'
 import {fetchFollowers,fetchWorks,saveFollowers,collectFromPlatform,loginXiaohongshu,distillYouTubeChannels,type FollowerPoint,type YouTubeDistillResult} from './metrics-client.ts'
 import {takeAnalyticsHandoff,topicsHandoffFromWork,writeTopicsHandoff,type AnalyticsHandoff} from '@/workspace/handoff'
 import {useOperations} from '@/operations/useOperations.ts'
 import {appendProfileMemory} from '@/operations/model.ts'
 import BoardPanel from './BoardPanel.tsx'
+import {collectPlatformName,describeCollectConfig,loadDailyCollectConfigs,removeDailyCollectConfig,runDailyCollect,saveDailyCollectConfig,summarizeDailyCollect,type DailyCollectConfig} from './daily-collect.ts'
+import {saveDistillResult} from './distill-store.ts'
 import './analytics.css'
 
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`
@@ -87,19 +89,28 @@ const VIEWS: {id: 'board' | 'analysis'; label: string}[] = [
 
 export default function AnalyticsPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const operations = useOperations()
   const localWorks = operations.state.works
-  const [view, setView] = useState<'board' | 'analysis'>('board')
+  const [view, setView] = useState<'board' | 'analysis'>(() => {
+    try { return new URLSearchParams(window.location.search).get('view') === 'analysis' ? 'analysis' : 'board' } catch { return 'board' }
+  })
   const [remoteWorks, setRemoteWorks] = useState<Work[] | null>(null)
   const [remoteNote, setRemoteNote] = useState('')
   const [rejected, setRejected] = useState<Rejection[]>([])
   const [warnings, setWarnings] = useState<string[]>([])
   const [followers, setFollowers] = useState<FollowerPoint[]>([])
   const [followerDraft, setFollowerDraft] = useState<{day: string; platform: string; total: string}>({day: new Date().toISOString().slice(0, 10), platform: PLATFORMS[0], total: ''})
-  const [collectDraft, setCollectDraft] = useState<{platform: 'bilibili' | 'x' | 'douyin' | 'xiaohongshu' | 'youtube'; targets: string; uid: string}>({platform: 'bilibili', targets: '', uid: ''})
+  const [collectDraft, setCollectDraft] = useState<{platform: 'bilibili' | 'x' | 'douyin' | 'xiaohongshu' | 'youtube'; targets: string; uid: string}>(() => {
+    const first = loadDailyCollectConfigs()[0]
+    return first ? {platform: first.platform, targets: first.targets, uid: first.uid} : {platform: 'bilibili', targets: '', uid: ''}
+  })
   const [youtubeKey, setYoutubeKey] = useState(() => { try { return localStorage.getItem(YOUTUBE_KEY_STORAGE) ?? '' } catch { return '' } })
   const [collecting, setCollecting] = useState(false)
   const [collectNote, setCollectNote] = useState('')
+  const [dailyConfigs, setDailyConfigs] = useState<DailyCollectConfig[]>(() => loadDailyCollectConfigs())
+  const [dailyRunning, setDailyRunning] = useState(false)
+  const [dailyNote, setDailyNote] = useState('')
   const [distillChannels, setDistillChannels] = useState('')
   const [distillLimit, setDistillLimit] = useState(30)
   const [distilling, setDistilling] = useState(false)
@@ -141,6 +152,11 @@ export default function AnalyticsPage() {
   }, [])
 
   useEffect(() => { void loadRemoteWorks(); void loadFollowers() }, [loadRemoteWorks, loadFollowers])
+  /** 同页链接「去每日采集」只改查询参数不会重挂载页面，这里跟随 view 参数切换标签。 */
+  useEffect(() => {
+    const requested = new URLSearchParams(location.search).get('view')
+    if (requested === 'analysis' || requested === 'board') setView(requested)
+  }, [location.search])
 
   /**
    * 展示用的作品列表：有服务端快照就以它为准，每条取最近一天；
@@ -374,6 +390,7 @@ export default function AnalyticsPage() {
         uid: collectDraft.uid,
         ...(collectDraft.platform === 'youtube' && youtubeKey.trim() ? {apiKey: youtubeKey.trim()} : {}),
       })
+      setDailyConfigs(saveDailyCollectConfig({platform: collectDraft.platform, targets: collectDraft.targets, uid: collectDraft.uid}))
       await Promise.all([loadRemoteWorks(), loadFollowers()])
       const follower = result.followers
         ? `；账号粉丝 ${compact(result.followers.total)}${result.followers.gain === null ? '（还没有上一次可比）' : `（较上次 +${result.followers.gain}）`}`
@@ -388,6 +405,43 @@ export default function AnalyticsPage() {
     } finally {
       setCollecting(false)
     }
+  }
+
+  /** 每日一键采集：按记住的每平台目标顺序采集，单个平台失败不影响其它平台。 */
+  const runDaily = async () => {
+    if (dailyRunning || collecting) return
+    if (!dailyConfigs.length) return flash('先为至少一个平台填好链接或 UID 并成功采集一次，配置会自动记住')
+    setDailyRunning(true)
+    setDailyNote('')
+    try {
+      if (youtubeKey.trim()) {
+        try { localStorage.setItem(YOUTUBE_KEY_STORAGE, youtubeKey.trim()) } catch { /* 存不了就只用于这一次 */ }
+      }
+      const outcomes = await runDailyCollect(dailyConfigs, {
+        ...(youtubeKey.trim() ? {apiKey: youtubeKey.trim()} : {}),
+        onProgress: (done, total) => setDailyNote(`正在采集 ${done}/${total}…`),
+      })
+      await Promise.all([loadRemoteWorks(), loadFollowers()])
+      setDailyNote(summarizeDailyCollect(outcomes))
+      const okCount = outcomes.filter(outcome => outcome.ok).length
+      flash(okCount ? `每日采集完成：${okCount}/${outcomes.length} 个平台成功` : '每日采集全部失败')
+    } catch (failure) {
+      setDailyNote(`每日采集失败：${failure instanceof Error ? failure.message : String(failure)}`)
+    } finally {
+      setDailyRunning(false)
+    }
+  }
+
+  const forgetDaily = (platform: DailyCollectConfig['platform']) => {
+    if (dailyRunning) return
+    setDailyConfigs(removeDailyCollectConfig(platform))
+    flash(`已从每日采集移除 ${collectPlatformName(platform)}`)
+  }
+
+  /** 切平台时带出上次记住的目标；没记过就留空，避免把别的平台链接带错。 */
+  const switchCollectPlatform = (platform: DailyCollectConfig['platform']) => {
+    const saved = dailyConfigs.find(item => item.platform === platform)
+    setCollectDraft({platform, targets: saved?.targets ?? '', uid: saved?.uid ?? ''})
   }
 
   /** 对标频道蒸馏：只读频道最近公开作品，按分档算播放中位数、标题句式与跨频道爆款榜，不写运营库。 */
@@ -406,8 +460,9 @@ export default function AnalyticsPage() {
         ...(youtubeKey.trim() ? {apiKey: youtubeKey.trim()} : {}),
       })
       setDistillResult(result)
+      saveDistillResult(result)
       const sampled = result.channels.reduce((sum, channel) => sum + channel.sampled, 0)
-      const head = `蒸馏 ${result.channels.length} 个频道、${sampled} 条作品，爆款榜 ${result.viral.length} 条`
+      const head = `蒸馏 ${result.channels.length} 个频道、${sampled} 条作品，爆款榜 ${result.viral.length} 条（已存为智能选题的对标依据）`
       setDistillNote([head, ...result.warnings.slice(0, 3)].join(' · '))
       flash(head)
     } catch (failure) {
@@ -513,11 +568,34 @@ export default function AnalyticsPage() {
 
       <section className="an-panel an-collect">
         <div className="an-panel__head"><h2>平台采集</h2><span className="an-hint">只读平台公开数据，不存账号密码；B 站、YouTube 按天算增量，X 只有赞与回复，抖音用本机浏览器渲染页面，小红书需扫码登录后读已渲染笔记页；后两者都没有播放量</span></div>
+        <div className="an-daily">
+          <div className="an-daily__head">
+            <b>每日一键采集</b>
+            <span className="an-hint">记住每个平台成功采过的目标，每天点一次按顺序全采；看板的「当天新增」要靠每天连续采集</span>
+          </div>
+          {dailyConfigs.length === 0
+            ? <p className="an-hint">还没有记住任何平台：先在下面选平台、填链接或 UID 成功采集一次，之后这里会出现「一键采集」。</p>
+            : <ul className="an-daily__list">
+              {dailyConfigs.map(config => (
+                <li key={config.platform}>
+                  <span className="an-daily__name">{collectPlatformName(config.platform)}</span>
+                  <span className="an-hint">{describeCollectConfig(config)}</span>
+                  <button type="button" className="an-link" disabled={dailyRunning} onClick={() => forgetDaily(config.platform)}>移除</button>
+                </li>
+              ))}
+            </ul>}
+          <div className="an-form__actions">
+            <button type="button" className="an-btn an-btn--primary" disabled={dailyRunning || collecting || dailyConfigs.length === 0} onClick={() => { void runDaily() }}>
+              {dailyRunning ? '一键采集中…' : `一键采集（${dailyConfigs.length} 个平台）`}
+            </button>
+          </div>
+          {dailyNote && <p className="an-hint" role="status">{dailyNote}</p>}
+        </div>
         <div className="an-fields">
           <label className="an-field"><span>平台</span>
             <select
               value={collectDraft.platform}
-              onChange={event => setCollectDraft({...collectDraft, platform: event.target.value as typeof collectDraft.platform})}
+              onChange={event => switchCollectPlatform(event.target.value as typeof collectDraft.platform)}
             >
               {COLLECT_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
@@ -653,6 +731,12 @@ export default function AnalyticsPage() {
               </tbody>
             </table>
             {distillResult.warnings.length > 0 && <p className="an-hint">{distillResult.warnings.slice(0, 4).join(' · ')}</p>}
+            <div className="an-form__actions">
+              <button type="button" className="an-btn an-btn--primary" onClick={() => { saveDistillResult(distillResult); flash('已带入智能选题'); navigate('/topics') }}>
+                带去智能选题
+              </button>
+            </div>
+            <p className="an-hint">蒸馏结果已自动保存在本机，可在「智能选题」里作为对标依据；不写进运营库。</p>
           </div>
         )}
       </section>

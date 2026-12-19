@@ -84,7 +84,11 @@ const board: Board = {
   ],
   platforms: [{platform: 'xiaohongshu', platformName: '小红书', views: 1200, interaction: 128, engagementRate: 128 / 1200, works: 1}],
   topWorks: [{platformWorkId: 'title:同标题', title: '同标题', platform: 'xiaohongshu', platformName: '小红书', views: 1200, interaction: 128, engagementRate: 128 / 1200, day: '2026-12-13'}],
-  health: {staleWorks: 0, titleFallbackWorks: 1, lastCollectedAt: '2026-12-13T01:02:03.000Z', emptyDays: 1},
+  health: {
+    staleWorks: 0, titleFallbackWorks: 1, lastCollectedAt: '2026-12-13T01:02:03.000Z', emptyDays: 1,
+    lastDataDay: '2026-12-13', daysSinceLastData: 0,
+    platformFreshness: [{platform: 'xiaohongshu', platformName: '小红书', lastDay: '2026-12-13', daysSince: 0}],
+  },
 }
 
 test('看板取数：带 days 与平台参数，失败抛中文错误让界面给重试', async () => {

@@ -49,7 +49,7 @@ JSON、Markdown、二进制资源等无法安全插入注释的文件，以本�
 - Windows 图标：`public/ruok.ico`，含 16/24/32/48/64/128/256 七个尺寸；小尺寸直接由母版降采样并轻量锐化（16–32px σ0.8 / 64px σ0.6），未使用放大插值。
 - macOS 图标：`public/ruok.icns`，含 icp4/icp5/icp6/ic07/ic08/ic09/ic10 及 @2x 变体；`desktop/build-app.mjs` 会复制到 `release/RUOK.icns`，`builder.config.cjs` 直接引用 `public/ruok.icns`。
 - 界面 PNG：`public/ruok-icon-{16,24,32,48,64,128,256,512,1024}.png`；`public/ruok-mark.svg` 内嵌 256px PNG，供顶栏使用。
-- 安装器素材：`desktop/installer-assets/sidebar.bmp` 由同一母版重出（104px 图标 + 铜绿底 + 青铜字），与新图标的赭石主体保持同一暖色系。
+- 安装器素材：`desktop/installer-assets/sidebar.bmp` 由同一母版重出（104px 图标 + 铜绿底 + 青铜字），与新图标的赭石主体保持同一暖色系。2026-12-19：NSIS 侧边图固定 164×314 且不感知 DPI，改为按 2× 画布合成后用 lanczos3 下采样，底部英文小字由 8px 调至 10.5px、底色略提亮，以缓解高缩放屏上被系统位图放大后的锯齿和模糊。
 - 关于页：`src/settings/edition.tsx` 增加 64px 品牌图标；窗口、托盘、关于面板继续引用 `ruok-icon-512.png`。
 - 色彩关系：新母版主体为赭金（约 `#c98a45`），纹样为赭红（约 `#b1502f`）。UI 三色体系即由此而来：底色（深青墨 / 暖纸白）、文字（深色＝金字 / 浅色＝深墨）、强调（赭金 / 赭红），不再使用铜绿作为界面色；图标作为位图资产不参与主题换色。深色套的正文使用柔金 `#edd6a8`、次要文字 `#bb9a63`，方框与按钮改为带光感的金色描边，浅色套不跟随。
 - 旧 T 素材清理：删除 `public/home/*-loop.mp4`、`*-poster.jpg` 共 22 个上游入口/模块动图，`WorkspaceHome` 改为品牌图标占位；`public/home/studio-faders.*` 重制为新品牌背景；删除 `public/opentake-*` 与 `public/brand/icon-*`。
@@ -228,3 +228,10 @@ RUOK 是 OpenTake Standard 的修改版本，按 AGPL-3.0-only 分发。原始�
 - **`desktop-release.yml`**：构建矩阵删除 `macos-15`、`macos-15-intel` 两项，仅保留 `windows-2025`。
 - **保留项（属共享代码，删除会牵连 Windows 链路，未改）**：`desktop/mac-update-manifest.cjs`（被 `server/standard/client-update.ts` 与 `scripts/prepare-desktop-release.mjs` 引用）、`desktop/build-mac-installer.mjs`（被 `desktop/build-installer.mjs` 动态引用）、`desktop/release-contract.cjs` 的 `macIntelTag`/`macSourceTag`、`public/ruok.icns` 与 `desktop/standard-entitlements.plist`（图标生成与本地签名检查共用）、`server/editor/jianying/portable/import-mac.js`（剪映草稿便携导入按平台选择）、`server/test-support/macos-1.1.0-encoding.json`（1.1.0 兼容性回归夹具）。
 - **vendor 边界未动**：`vendor/openscreen` 与 `vendor/adu` 内的 macOS 源码属于上游整包，按 vendor 原样保留，不视为本仓库的 macOS 支持。
+
+## 9. 2026-12-19 运营分析补强与选题依据
+
+- **每日一键采集**：新增 `src/analytics/daily-collect.ts`（及 `daily-collect.test.ts`）。按平台记住上一次成功采集的目标（`localStorage` 键 `ruok.metrics.daily-collect.v1`，只存公开链接/UID，不存 Key），按平台顺序逐个调用现有 `/api/metrics/collect`，单个平台失败不阻塞其它平台；`AnalyticsPage.tsx` 的平台采集面板新增「每日一键采集」区块（列出每平台摘要、移除、逐平台进度与结果摘要），切换平台时带出已记住的目标，成功采集后自动记住。`analytics.css` 增加对应样式。
+- **采集断档提醒**：`server/metrics-board.ts` 的 `BoardHealth` 增加 `lastDataDay`、`daysSinceLastData` 与 `platformFreshness`（按 `metric_snapshots.day` 而非 `collected_at` 计算，手动录入与 CSV 也算有数据；空库为 null）；`src/analytics/metrics-client.ts` 同步类型；`BoardPanel.tsx` 在数据健康面板顶部显示四种状态提醒（今天已有数据 / 今天还没采集 / 采集断档 N 天 / 还没有数据）与「去每日采集」入口，并列出各平台最近数据日；`metrics-board.test.ts` 增加断档用例并更新空库断言。
+- **YouTube 蒸馏接入智能选题**：新增 `src/analytics/distill-store.ts`（`localStorage` 键 `ruok.metrics.youtube-distill.v1`，保存最近一次蒸馏结果及时间；测试见 `src/topics/topic-generator.test.ts`）。`AnalyticsPage.tsx` 蒸馏成功后自动保存，结果区新增「带去智能选题」按钮。`src/topics/topic-generator.ts` 增加 `TopicInsight`、`insightFromDistill()`（跨频道合并高频词、取有效中位数最高的时长档位、爆款榜前 10）与 `generateTopics(..., insight?)`：带入依据时每条选题按序轮流引用真实爆款数据、首条补时长档位、附高频词，生成 `evidence` 字段；不传依据时行为不变。`TopicsPage.tsx` 新增「对标依据（YouTube 蒸馏）」区块（摘要、带入开关、爆款前 3、可点击填入关键词的高频词、去重新蒸馏/刷新），选题卡展示「对标依据」，选题篮持久化 `evidence`，带入写稿时由 `handoff.ts` 的 `topicSource()` 追加「对标依据」段落。`topics.css` 增加对应样式。
+- **验证**：`npm run typecheck` 通过；新增与相关测试 76 项通过（`metrics-board`、`metrics-api`、`metrics-collect`、`metrics-importer`、`handoff`、`youtube-distill`、`src/analytics/*`、`src/topics/*`）；`node scripts/build-desktop-ui.mjs` 构建通过。

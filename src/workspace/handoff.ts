@@ -114,10 +114,11 @@ export function topicsHandoffFromWork(work: {readonly title: string; readonly pl
   return {keyword, platform}
 }
 
-/** A topic becomes publish-ready source: title, hook and the numbered outline. */
-export function topicSource(topic: {readonly title: string; readonly hook: string; readonly outline?: readonly string[]}) {
+/** A topic becomes publish-ready source: title, hook, the numbered outline and (when present) its data evidence. */
+export function topicSource(topic: {readonly title: string; readonly hook: string; readonly outline?: readonly string[]; readonly evidence?: string}) {
   const outline = (topic.outline ?? []).map((line, index) => `${index + 1}. ${line}`)
-  return [topic.title, '', topic.hook, ...(outline.length ? ['', ...outline] : [])].join('\n')
+  const evidence = text(topic.evidence)
+  return [topic.title, '', topic.hook, ...(outline.length ? ['', ...outline] : []), ...(evidence ? ['', `对标依据：${evidence}`] : [])].join('\n')
 }
 
 export function analyticsHandoffFromCopy(copy: {

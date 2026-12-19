@@ -2,14 +2,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Check, Copy, Lightbulb, PenLine, RefreshCw, Sparkles, Trash2, TrendingUp } from 'lucide-react'
-import { TOPIC_ANGLES, TOPIC_PLATFORMS, generateTopics, type Topic, type TopicAngle, type TopicPlatform } from './topic-generator'
+import { TOPIC_ANGLES, TOPIC_PLATFORMS, generateTopics, insightFromDistill, type Topic, type TopicAngle, type TopicPlatform } from './topic-generator'
 import { copyText } from '@/workspace/clipboard'
 import { takeTopicsHandoff, topicSource, writePublishHandoff, type TopicsHandoff } from '@/workspace/handoff'
+import { loadDistillResult, type StoredDistill } from '@/analytics/distill-store'
 import './topics.css'
 
 const SAVED_KEY = 'ruok-topic-basket'
 
-type SavedTopic = Pick<Topic, 'id' | 'title' | 'hook' | 'angle' | 'platform'> & { readonly savedAt: number }
+type SavedTopic = Pick<Topic, 'id' | 'title' | 'hook' | 'angle' | 'platform'> & { readonly savedAt: number; readonly evidence?: string }
 type TrendSourceOption = { readonly id: string; readonly name: string; readonly note: string }
 type TrendItem = { readonly title: string; readonly link?: string; readonly publishedAt?: string }
 type TrendResponse = { ok?: boolean; error?: string; source?: { name: string }; fetchedAt?: string; cached?: boolean; items?: TrendItem[] }
@@ -28,7 +29,9 @@ function loadSaved(): SavedTopic[] {
 }
 
 /** 选题 → 文案发布: the draft carries title, hook and outline, so the writer starts from the chosen topic. */
-type HandoffTopic = Pick<Topic, 'title' | 'hook' | 'platform' | 'angle'> & {readonly outline?: readonly string[]}
+type HandoffTopic = Pick<Topic, 'title' | 'hook' | 'platform' | 'angle'> & {readonly outline?: readonly string[]; readonly evidence?: string}
+
+const fmtInsightViews = (value: number | null) => (value === null ? '—' : value >= 10000 ? `${(value / 10000).toFixed(1)} 万` : value.toLocaleString('zh-CN'))
 
 export default function TopicsPage() {
   const navigate = useNavigate()
@@ -40,6 +43,8 @@ export default function TopicsPage() {
   const [saved, setSaved] = useState<SavedTopic[]>([])
   const [notice, setNotice] = useState('')
   const [origin, setOrigin] = useState<TopicsHandoff | null>(null)
+  const [distill, setDistill] = useState<StoredDistill | null>(() => loadDistillResult())
+  const [useInsight, setUseInsight] = useState(() => loadDistillResult() !== null)
   const [trendSources, setTrendSources] = useState<TrendSourceOption[]>([])
   const [trendSourceId, setTrendSourceId] = useState('')
   const [trendItems, setTrendItems] = useState<TrendItem[]>([])
@@ -70,9 +75,26 @@ export default function TopicsPage() {
     window.setTimeout(() => setNotice(''), 1600)
   }, [])
 
+  const fullInsight = useMemo(() => (distill ? insightFromDistill(distill.result) : null), [distill])
+  const activeInsight = useInsight ? fullInsight : null
+
   const generate = (nextSeed = seed) => {
-    setBatch(generateTopics(keyword, platform, angle, nextSeed))
+    setBatch(generateTopics(keyword, platform, angle, nextSeed, activeInsight))
     setSeed(nextSeed)
+  }
+
+  /** 勾选/取消带入对标依据时，立即按当前条件重算这一批，依据有没有生效一眼可见。 */
+  const toggleInsight = () => {
+    const next = !useInsight
+    setUseInsight(next)
+    setBatch(generateTopics(keyword, platform, angle, seed, next ? fullInsight : null))
+  }
+
+  const refreshDistill = () => {
+    const latest = loadDistillResult()
+    setDistill(latest)
+    if (latest) setUseInsight(true)
+    flash(latest ? '已读取最新对标蒸馏' : '本机还没有对标蒸馏结果')
   }
 
   /** 热点取词只拿公开 RSS 的标题，填进关键词由人决定要不要用。 */
@@ -104,17 +126,17 @@ export default function TopicsPage() {
     if (handed.current) return
     handed.current = true
     const handoff = takeTopicsHandoff()
-    if (!handoff) { setBatch(generateTopics('', 'xiaohongshu', 'checklist', 1)); return }
+    if (!handoff) { setBatch(generateTopics('', 'xiaohongshu', 'checklist', 1, activeInsight)); return }
     setOrigin(handoff)
     setKeyword(handoff.keyword)
     setPlatform(handoff.platform)
-    setBatch(generateTopics(handoff.keyword, handoff.platform, 'checklist', 1))
+    setBatch(generateTopics(handoff.keyword, handoff.platform, 'checklist', 1, activeInsight))
   }, [])
 
   const keep = (topic: Topic) => {
     setSaved(current => current.some(item => item.title === topic.title)
       ? current
-      : [{ id: topic.id, title: topic.title, hook: topic.hook, angle: topic.angle, platform: topic.platform, savedAt: Date.now() }, ...current].slice(0, 60))
+      : [{ id: topic.id, title: topic.title, hook: topic.hook, angle: topic.angle, platform: topic.platform, savedAt: Date.now(), ...(topic.evidence ? { evidence: topic.evidence } : {}) }, ...current].slice(0, 60))
     flash('已存进选题篮')
   }
 
@@ -130,7 +152,7 @@ export default function TopicsPage() {
       <div>
         <p className="topics-kicker">选题 · 本机规则</p>
         <h1>智能选题</h1>
-        <p className="topics-lede">给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲。选题在本机按规则生成，不调用模型；「热点取词」只读取公开 RSS 的标题来填关键词，不写稿、不发布。</p>
+        <p className="topics-lede">给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲。选题在本机按规则生成，不调用模型；「热点取词」只读取公开 RSS 的标题来填关键词；还可以带入最近一次 YouTube 对标蒸馏的真实爆款数据作为依据。不写稿、不发布。</p>
       </div>
       <Link className="topics-ghost" to="/">返回首页</Link>
     </header>
@@ -163,6 +185,44 @@ export default function TopicsPage() {
               <button type="button" onClick={() => { setKeyword(item.title); flash('已填入关键词') }} title={item.title}>{item.title}</button>
             </li>)}</ul>
             : !trendError && <p className="topics-hint">取来的只是标题，用哪条做选题由你决定；不会自动写稿或发布。</p>}
+        </div>
+
+        <h2>对标依据（YouTube 蒸馏）</h2>
+        <div className="topics-insight">
+          {!distill && <p className="topics-hint">还没有对标数据：先到 <Link className="topics-inline-link" to="/analytics?view=analysis">运营分析 → YouTube 对标频道蒸馏</Link> 跑一次，结果会自动保存在这里。</p>}
+          {distill && (
+            <>
+              <div className="topics-insight__row">
+                <span className="topics-tag">{fullInsight?.source ?? 'YouTube 对标蒸馏'} · {new Date(distill.savedAt).toLocaleDateString('zh-CN')}</span>
+                <label className="topics-insight__toggle">
+                  <input type="checkbox" checked={useInsight} onChange={toggleInsight} />带入选题
+                </label>
+              </div>
+              <p className="topics-hint">勾选后每条选题会附「对标依据」（爆款数据、时长档位与高频词），不改标题规则；取消勾选则按纯规则生成。</p>
+              {fullInsight && fullInsight.viral.length > 0 && (
+                <ul className="topics-insight__viral">
+                  {fullInsight.viral.slice(0, 3).map(video => (
+                    <li key={video.title}>
+                      <span>{video.title}</span>
+                      <em>{video.channelTitle} · {fmtInsightViews(video.views)} 播放{video.viralMultiple !== null ? ` · ×${video.viralMultiple}` : ''}</em>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {fullInsight && fullInsight.keywords.length > 0 && (
+                <div className="topics-insight__chips">
+                  <span className="topics-hint">高频词（点一下填入关键词）</span>
+                  {fullInsight.keywords.slice(0, 8).map(item => (
+                    <button key={item.word} type="button" className="topics-chip" onClick={() => { setKeyword(item.word); flash(`已填入关键词：${item.word}`) }}>{item.word} ×{item.count}</button>
+                  ))}
+                </div>
+              )}
+              <div className="topics-insight__actions">
+                <button type="button" className="topics-btn" onClick={refreshDistill}>刷新对标数据</button>
+                <Link className="topics-ghost" to="/analytics?view=analysis">去重新蒸馏</Link>
+              </div>
+            </>
+          )}
         </div>
 
         <h2>平台</h2>
@@ -198,6 +258,7 @@ export default function TopicsPage() {
             </div>
             <h3>{topic.title}</h3>
             <p className="topics-hook"><Lightbulb size={13} aria-hidden="true" />{topic.hook}</p>
+            {topic.evidence && <p className="topics-evidence"><TrendingUp size={13} aria-hidden="true" />对标依据：{topic.evidence}</p>}
             <ol className="topics-outline">{topic.outline.map((line, lineIndex) => <li key={lineIndex}>{line}</li>)}</ol>
             <div className="topics-card__actions">
               <button type="button" className="topics-btn" onClick={() => { void copyText(topic.title).then(ok => flash(ok ? '已复制标题' : '复制失败，请手动选择')) }}><Copy size={13} aria-hidden="true" />复制标题</button>

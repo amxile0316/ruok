@@ -7,6 +7,12 @@ test('选题素材带标题、钩子和编号大纲',()=>{
   assert.equal(source,'口播剪辑｜3 个步骤\n\n先说结论，再讲过程。\n\n1. 开场\n2. 主体\n3. 结尾');
 });
 
+test('带对标依据的选题会把依据一并带进写稿素材；没有依据时保持原样',()=>{
+  const evidence='参考对标爆款《The Most Insane AI Film》（Theoretically Media，64.9 万 播放，中位数的 10.71 倍）';
+  assert.equal(topicSource({title:'标题',hook:'钩子',outline:['开场'],evidence}),'标题\n\n钩子\n\n1. 开场\n\n对标依据：'+evidence);
+  assert.equal(topicSource({title:'标题',hook:'钩子',outline:['开场'],evidence:'   '}),'标题\n\n钩子\n\n1. 开场');
+});
+
 test('选题篮里只有标题和钩子也能带进写稿',()=>{
   assert.equal(topicSource({title:'一条选题',hook:'一个钩子'}),'一条选题\n\n一个钩子');
   assert.equal(topicSource({title:'空大纲',hook:'钩子',outline:[]}),'空大纲\n\n钩子');

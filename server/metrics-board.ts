@@ -33,7 +33,19 @@ export type BoardWork = {
   engagementRate: number | null;
   day: string;
 };
-export type BoardHealth = { staleWorks: number; titleFallbackWorks: number; lastCollectedAt: string | null; emptyDays: number };
+export type BoardPlatformFreshness = { platform: string; platformName: string; lastDay: string; daysSince: number };
+export type BoardHealth = {
+  staleWorks: number;
+  titleFallbackWorks: number;
+  lastCollectedAt: string | null;
+  emptyDays: number;
+  /** 全库最近一天有数据的日期（按 day 而不是 collected_at，手动录入/CSV 也算）。 */
+  lastDataDay: string | null;
+  /** 距「今天」多少天没有新数据：0 = 今天已有数据，1 = 今天还没采，≥2 = 断档；空库为 null。 */
+  daysSinceLastData: number | null;
+  /** 每个出现过数据的平台最近一天，按断档天数从大到小排；用于提醒哪个平台该补采。 */
+  platformFreshness: BoardPlatformFreshness[];
+};
 export type Board = {
   range: { from: string; to: string; days: number };
   cards: { views: BoardCard; interaction: BoardCard; engagementRate: BoardCard; follows: BoardCard };
@@ -252,14 +264,26 @@ export function buildBoard(filters: BoardFilters = {}): Board {
 
   // 数据健康：按作品看最后一天有数据的日期，跨出区间也要算，否则久未回填的作品会被区间藏起来。
   const healthRows = db
-    .prepare(`SELECT platform_work_id, MAX(day) AS last_day, MAX(collected_at) AS last_collected FROM metric_snapshots${platform ? ' WHERE platform = ?' : ''} GROUP BY platform, platform_work_id`)
-    .all(...(platform ? [platform] : [])) as { platform_work_id: string; last_day: string; last_collected: string | null }[];
+    .prepare(`SELECT platform, platform_work_id, MAX(day) AS last_day, MAX(collected_at) AS last_collected FROM metric_snapshots${platform ? ' WHERE platform = ?' : ''} GROUP BY platform, platform_work_id`)
+    .all(...(platform ? [platform] : [])) as { platform: string; platform_work_id: string; last_day: string; last_collected: string | null }[];
   const lastCollectedAt = healthRows.reduce<string | null>((latest, row) => (row.last_collected && (!latest || row.last_collected > latest) ? row.last_collected : latest), null);
+  const lastDayByPlatform = new Map<string, string>();
+  for (const row of healthRows) {
+    const seen = lastDayByPlatform.get(row.platform);
+    if (!seen || row.last_day > seen) lastDayByPlatform.set(row.platform, row.last_day);
+  }
+  const platformFreshness: BoardPlatformFreshness[] = [...lastDayByPlatform]
+    .map(([id, lastDay]) => ({ platform: id, platformName: platformName(id), lastDay, daysSince: Math.max(0, dayGap(to, lastDay)) }))
+    .sort((a, b) => b.daysSince - a.daysSince || a.platformName.localeCompare(b.platformName, 'zh-Hans-CN'));
+  const lastDataDay = platformFreshness.reduce<string | null>((latest, row) => (!latest || row.lastDay > latest ? row.lastDay : latest), null);
   const health: BoardHealth = {
     staleWorks: healthRows.filter(row => dayGap(to, row.last_day) > BOARD_STALE_DAYS).length,
     titleFallbackWorks: healthRows.filter(row => String(row.platform_work_id).startsWith('title:')).length,
     lastCollectedAt,
     emptyDays: trend.filter(point => point.views === null && point.interaction === null && point.follows === null).length,
+    lastDataDay,
+    daysSinceLastData: lastDataDay ? Math.max(0, dayGap(to, lastDataDay)) : null,
+    platformFreshness,
   };
 
   return {
