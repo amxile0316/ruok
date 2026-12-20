@@ -233,3 +233,13 @@ test('对标依据按关键词匹配挑选，选题卡附原视频链接；一�
   const topics = generateTopics('AI 视频', 'bilibili', 'tutorial', 2, insight)
   assert.ok(topics.every(topic => typeof topic.evidenceUrl === 'string' && topic.evidenceUrl.startsWith('https://www.youtube.com/watch?v=')))
 })
+
+test('开场钩子按角度生成：带入关键词、替换步骤占位符，整批不重复', () => {
+  for (const angle of ['checklist', 'review', 'contrarian', 'pitfall', 'tutorial'] as const) {
+    const topics = generateTopics('口播录制', 'xiaohongshu', angle, 1)
+    assert.equal(topics.length, 6)
+    assert.ok(topics.every(topic => topic.hook.includes('口播录制')))
+    assert.ok(topics.every(topic => !/\{(?:k|n|a|b)\}/.test(topic.hook)))
+    assert.equal(new Set(topics.map(topic => topic.hook)).size, 6)
+  }
+})

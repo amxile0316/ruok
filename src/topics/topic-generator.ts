@@ -126,14 +126,39 @@ const ANGLE_WORDS: Readonly<Record<TopicAngle, readonly string[]>> = {
 
 const STEPS = ['定方向', '做准备', '执行', '收尾', '复盘', '发布', '对标', '打磨'] as const
 
-const HOOKS = [
-  '先说结论，再讲过程，前 3 秒把结果摆出来。',
-  '如果你也在这里反复返工，这条先存着。',
-  '这条不讲理论，只讲我实际做过的几步。',
-  '几个做法里，真正有效的其实只有一个。',
-  '大多数人顺序做反了，先把判断标准讲清。',
-  '我把过程和结果都放出来，你自己对照。',
-] as const
+/** 开场钩子按角度给不同拦截方式：读者卡点、反直觉、损失预警、信息缺口；{k}/{n}/{a}/{b} 随选题替换。 */
+const HOOK_PATTERNS: Readonly<Record<TopicAngle, readonly string[]>> = {
+  checklist: [
+    '先别急着上手「{k}」：这 {n} 个检查项没做，后面很容易返工。',
+    '如果你也在「{k}」上反复返工，先看这 {n} 条清单，能少走弯路。',
+    '「{k}」真正拉开差距的不是工具，是这 {n} 个动作的顺序。',
+    '我把「{k}」压成 {n} 条清单：照着做，比收藏十篇教程更有用。',
+  ],
+  review: [
+    '我把「{k}」从{a}到{b}重做了一遍，结果和踩过的坑都摊开讲。',
+    '如果你正准备做「{k}」，先听一句：我重来一次会从{a}开始。',
+    '「{k}」我做了很久才明白，最贵的不是工具，是{a}上的判断。',
+    '同一套「{k}」，我改了 {n} 次才跑通；这次把前后对比和原因都放出来。',
+  ],
+  contrarian: [
+    '很多人说「{k}」要先把{a}做好，我的结论刚好相反。',
+    '先别急着照做：关于「{k}」最常见的说法，可能正让你多走弯路。',
+    '「{k}」做不好，往往不是不够努力，而是一开始就选错了{a}。',
+    '「{k}」里最容易被高估的一步，恰恰是大多数人最先做的{a}。',
+  ],
+  pitfall: [
+    '如果你正在做「{k}」，先停下来检查：{a}这一步很多人都会做反。',
+    '这是我做「{k}」踩过的 {n} 个坑，能帮你省下一遍返工。',
+    '「{k}」最容易翻车的地方，不是{a}，而是后面这 {n} 个细节。',
+    '别等发布后才发现：「{k}」在{a}和{b}上的坑，我提前替你踩了。',
+  ],
+  tutorial: [
+    '不用再找教程了：「{k}」从{a}到{b}，这条完整演示一遍。',
+    '接下来 30 秒，我把「{k}」从{a}到{b}走一遍，照着做就行。',
+    '「{k}」全流程演示：先看最终结果，再一步一步拆。',
+    '如果你想把「{k}」一次做对，先看{a}这一步，后面会省很多返工。',
+  ],
+}
 
 /** `{a}` / `{b}` become two different steps, `{k}` the keyword, so two topics of one angle never read the same. */
 const OUTLINES: Readonly<Record<TopicAngle, readonly string[]>> = {
@@ -317,8 +342,15 @@ export function generateTopics(
   const patterns = TITLE_PATTERNS[platform]
   const words = ANGLE_WORDS[angle]
   const outline = OUTLINES[angle]
+  const hooks = HOOK_PATTERNS[angle]
   const used = new Set<string>()
+  const usedHooks = new Set<string>()
   const topics: Topic[] = []
+  const renderHook = (pattern: string, count: number, step: string, step2: string) => pattern
+    .replaceAll('{k}', key)
+    .replaceAll('{n}', String(count))
+    .replaceAll('{a}', step)
+    .replaceAll('{b}', step2)
   for (let index = 0; topics.length < 6 && index < 40; index += 1) {
     const count = 3 + Math.floor(next() * 4)
     const step = pick(STEPS, next)
@@ -326,12 +358,23 @@ export function generateTopics(
     const pattern = patterns[(seed + index) % patterns.length]
     const title = pattern(key, count, pick(words, next), step, step2, next)
     if (used.has(title)) continue
+    const start = Math.floor(next() * hooks.length)
+    let hook = ''
+    for (let attempt = 0; attempt < hooks.length; attempt += 1) {
+      const candidate = renderHook(hooks[(start + attempt) % hooks.length], count, step, step2)
+      if (!usedHooks.has(candidate)) {
+        hook = candidate
+        break
+      }
+    }
+    if (!hook) continue
     used.add(title)
+    usedHooks.add(hook)
     const evidence = insight ? pickEvidence(insight, index, keyword, options.focusVideoId) : {text: ''}
     topics.push({
       id: `${seed}-${index}-${platform}-${angle}`,
       title,
-      hook: pick(HOOKS, next),
+      hook,
       outline: outline.map(line => line.replaceAll('{k}', key).replaceAll('{a}', step).replaceAll('{b}', step2)),
       angle,
       platform,

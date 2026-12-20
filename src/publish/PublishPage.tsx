@@ -6,10 +6,12 @@ import {useOperations} from '@/operations/useOperations.ts'
 import {ContentCalendar, DraftCenter, ProfileManager} from './OperationsPanels.tsx'
 import {AssetRow} from './AssetRow.tsx'
 import {PLATFORM_GUIDANCE} from './platforms.ts'
+import {checkPropagation} from './propagation.ts'
 import './publish.css'
 
 type Review = {excerpt: string; issue: string; fix: string}
-type Copy = {title: string; body: string; tags: string[]; hook: string; platformName: string; review?: Review[]; local?: boolean; warning?: string}
+type Copy = {title: string; body: string; tags: string[]; hook: string; platformName: string; platform?: PublishPlatform; review?: Review[]; local?: boolean; warning?: string}
+const scoreTone = (score: number) => (score >= 85 ? 'good' : score >= 60 ? 'mid' : 'low')
 type PublishView = 'write' | 'center' | 'calendar' | 'profiles'
 type GenerationMeta = {
   source: string
@@ -52,6 +54,7 @@ export default function PublishPage() {
   const [cover, setCover] = useState<DraftAsset | undefined>(undefined)
   const [generatedMeta, setGeneratedMeta] = useState<GenerationMeta | null>(null)
   const [busy, setBusy] = useState(false)
+  const [rewriteBusy, setRewriteBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [origin, setOrigin] = useState<PublishHandoff | null>(null)
@@ -126,6 +129,50 @@ export default function PublishPage() {
     }
   }
 
+  const copyPlatform = copy?.platform ?? generatedMeta?.platform ?? platform
+  const propagation = useMemo(
+    () => (copy ? checkPropagation(copy, copyPlatform) : null),
+    [copy, copyPlatform],
+  )
+
+  // 四级传播体检后的定向改写：用已接通的大模型只修短板，结果仍回填到可编辑结果区。
+  const rewriteByPropagation = async () => {
+    if (!copy || !propagation || busy || rewriteBusy) return
+    if (!propagation.issues.length) {
+      setNotice('当前稿已通过四级传播体检，没有需要改的短板')
+      return
+    }
+    setRewriteBusy(true); setError(''); setNotice('')
+    try {
+      const response = await fetch('/api/publish/rewrite', {
+        method: 'POST',
+        headers: {'content-type': 'application/json'},
+        body: JSON.stringify({
+          source, platform: copyPlatform, tone,
+          ...(selectedProfile ? {profile: selectedProfile} : {}),
+          copy: {title: copy.title, body: copy.body, tags: copy.tags, hook: copy.hook},
+        }),
+      })
+      const body = await response.json() as {
+        ok: boolean
+        result?: {copy?: Copy; platform?: PublishPlatform; platformName?: string}
+        error?: string
+      }
+      if (!response.ok || !body.ok || !body.result?.copy) throw new Error(body.error || '改写失败')
+      setPrevious(copy)
+      setCopy({
+        ...body.result.copy,
+        platform: body.result.platform ?? copyPlatform,
+        platformName: body.result.platformName ?? copy.platformName,
+      })
+      setNotice('已按四级传播体检改写，可撤销')
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setRewriteBusy(false)
+    }
+  }
+
   const update = (patch: Partial<Copy>) => setCopy(current => (current ? {...current, ...patch} : current))
   const markdown = copy ? `${copy.title}\n\n${copy.body}\n\n${copy.tags.map(tag => `#${tag}`).join(' ')}` : ''
 
@@ -167,7 +214,8 @@ export default function PublishPage() {
         <div>
           <p className="publish-kicker">文案 · 本地草稿与人工发布</p>
           <h1>文案发布</h1>
-          <p className="publish-lede">在本机生成并保存草稿，完成审核、排期与人工发布确认，也可维护内容日历和账号画像。默认不接第三方自动发布；如需真实平台发布，可在发布中心顶部可选连接 AiToEarn MCP，由你显式确认后提交并回写结果。</p>
+          <p className="publish-lede">在本机生成并打磨发布文案，完成审核、排期与人工发布确认；也可以维护内容日历和账号画像。</p>
+          <p className="publish-sublede">默认不接第三方自动发布；如需真实平台发布，可在发布中心顶部可选连接 AiToEarn MCP，由你显式确认后提交并回写结果。</p>
         </div>
         <Link className="publish-ghost" to="/">返回首页</Link>
       </header>
@@ -197,7 +245,7 @@ export default function PublishPage() {
       <div id={`publish-view-${view}`} role="tabpanel" aria-labelledby={`publish-tab-${view}`}>
         {view === 'write' && (
           <div className="publish-grid">
-            <section className="publish-panel">
+            <section className="publish-panel publish-panel--source">
               <h2>素材</h2>
               {origin && <p className="publish-origin" role="status">来自选题：<b>{origin.title}</b>{origin.angle ? ` · ${origin.angle}` : ''}</p>}
               <textarea
@@ -231,7 +279,7 @@ export default function PublishPage() {
                 <span>语气偏好（可选）</span>
                 <input value={tone} onChange={event => setTone(event.target.value)} placeholder="例如：冷静、克制，不要感叹号" />
               </label>
-              <button type="button" className="publish-go" onClick={() => { void generate() }} disabled={busy || !source.trim()}>
+              <button type="button" className="publish-go" onClick={() => { void generate() }} disabled={busy || rewriteBusy || !source.trim()}>
                 {busy ? '正在生成…' : '生成发布文案'}
               </button>
               <p className="publish-hint">使用「设置 → 发布文案」里接通的本机智能体；没有接通时会把原因显示出来。</p>
@@ -259,12 +307,65 @@ export default function PublishPage() {
                     <span>开场钩子</span>
                     <input value={copy.hook} onChange={event => update({hook: event.target.value})} />
                   </label>
+                  {propagation && (
+                    <section className="publish-propagation" aria-label="四级传播体检">
+                      <div className="publish-propagation__head">
+                        <div className="publish-propagation__title">
+                          <b>四级传播体检</b>
+                          <span className="publish-propagation__overall" data-score={scoreTone(propagation.overall)}>{propagation.overall} 分</span>
+                          <span className="publish-propagation__verdict">{propagation.verdict}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="publish-btn publish-btn--primary"
+                          disabled={busy || rewriteBusy || propagation.issues.length === 0}
+                          onClick={() => { void rewriteByPropagation() }}
+                        >{rewriteBusy ? '正在改写…' : 'AI 一键改写'}</button>
+                      </div>
+                      <div className="publish-propagation__grid" aria-label="四级传播得分">
+                        {propagation.levels.map((level, index) => (
+                          <div key={level.id} className="publish-propagation__level" data-level={level.id} data-score={scoreTone(level.score)} title={level.fullName}>
+                            <div className="publish-propagation__level-top">
+                              <span className="publish-propagation__step">{String(index + 1).padStart(2, '0')}</span>
+                              <b>{level.name}</b>
+                              <em>{level.score}</em>
+                            </div>
+                            <div className="publish-propagation__bar"><i style={{width: `${level.score}%`}} /></div>
+                            <small>{level.verdict}</small>
+                          </div>
+                        ))}
+                      </div>
+                      {propagation.issues.length > 0 ? (
+                        <>
+                          <ul className="publish-propagation__issues">
+                            {[
+                              ...propagation.levels.flatMap(level => level.issues.slice(0, 1)),
+                              ...propagation.levels.flatMap(level => level.issues.slice(1)),
+                            ].slice(0, 4).map(issue => (
+                              <li key={`${issue.level}-${issue.code}`}>
+                                <span className="publish-propagation__tag">{issue.levelName}</span>
+                                <div>
+                                  <b>{issue.label}</b>
+                                  <p>{issue.detail}</p>
+                                  <small>改法：{issue.fix}</small>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                          {propagation.issues.length > 4 && <p className="publish-hint">另有 {propagation.issues.length - 4} 项小问题，AI 改写时会一并处理。</p>}
+                        </>
+                      ) : (
+                        <p className="publish-propagation__ok">四级检查都通过：标题能拦住人、正文接得住、结尾有互动理由、平台规格也合适。发布前再人工通读一遍即可。</p>
+                      )}
+                      <p className="publish-hint">本机规则实时评估当前稿；AI 改写使用「设置 → 接入」里已接通的大模型，只修短板、不新增素材外事实，改写后仍由你确认再发。</p>
+                    </section>
+                  )}
                   {copy.review && copy.review.length > 0 && (
                   <div className="publish-review">
                     <div className="publish-review__head">
                       <b>AI 味体检</b>
                       <span>{copy.review.length} 处</span>
-                      <button type="button" className="publish-btn" disabled={busy} onClick={() => void improve()}>{busy ? '正在改…' : '按建议改'}</button>
+                      <button type="button" className="publish-btn" disabled={busy || rewriteBusy} onClick={() => void improve()}>{busy ? '正在改…' : '按建议改'}</button>
                     </div>
                     <ul>
                       {copy.review.map((item, index) => (

@@ -6,6 +6,9 @@ import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {bodyJson,sendJson} from './http.ts';
 import {resolveAgent,runAgent} from './agent-runtime.ts';
+import {runConnectionText,type ConnectionDependencies} from './agent-connections.ts';
+import {topicModelStatus} from './topics-ai.ts';
+import {checkPropagation,propagationIssueLines,type PropagationCopy,type PropagationReport} from '../src/publish/propagation.ts';
 import type {AccountProfile} from '../src/operations/model.ts';
 
 const require = createRequire(import.meta.url);
@@ -101,6 +104,19 @@ export function validatePublishProfile(value: unknown): PublishProfileValidation
   return { ok: true, profile };
 }
 
+function profileLinesOf(profile: PublishProfile): string[] {
+  const lines: string[] = [];
+  for (const field of PROFILE_TEXT_FIELDS) {
+    const value = profile[field.key]?.trim();
+    if (value) lines.push(`${field.label}：${value}`);
+  }
+  for (const field of PROFILE_LIST_FIELDS) {
+    const values = profile[field.key]?.map(item => item.trim()).filter(Boolean);
+    if (values?.length) lines.push(`${field.label}：${values.join('、')}`);
+  }
+  return lines;
+}
+
 export function buildPublishPrompt({ source, platform, tone = '', profile = {} }: {
   source: string;
   platform: PublishPlatform;
@@ -108,15 +124,7 @@ export function buildPublishPrompt({ source, platform, tone = '', profile = {} }
   profile?: PublishProfile;
 }) {
   const style = PLATFORMS[platform];
-  const profileLines: string[] = [];
-  for (const field of PROFILE_TEXT_FIELDS) {
-    const value = profile[field.key]?.trim();
-    if (value) profileLines.push(`${field.label}：${value}`);
-  }
-  for (const field of PROFILE_LIST_FIELDS) {
-    const values = profile[field.key]?.map(item => item.trim()).filter(Boolean);
-    if (values?.length) profileLines.push(`${field.label}：${values.join('、')}`);
-  }
+  const profileLines = profileLinesOf(profile);
 
   return [
     `你是中文内容编辑。根据下面的素材，为「${style.name}」写一条发布文案。`,
@@ -217,10 +225,50 @@ export function buildRevisePrompt({ source, platform, tone = '', profile = {}, c
   ].filter(Boolean).join('\n');
 }
 
+/** 四级传播体检改写提示：按本机规则定位的短板定向修稿，事实仍只来自素材和原稿。 */
+export function buildPropagationRewritePrompt({ source, platform, tone = '', profile = {}, copy, report }: {
+  source: string;
+  platform: PublishPlatform;
+  tone?: string;
+  profile?: PublishProfile;
+  copy: PropagationCopy;
+  report: PropagationReport;
+}) {
+  const style = PLATFORMS[platform];
+  const profileLines = profileLinesOf(profile);
+  return [
+    `你是中文内容编辑。下面这份「${style.name}」文案已经生成，请按「四级传播体检」的未通过项做定向改写。`,
+    `平台要求：${style.rule}`,
+    tone.trim() ? `语气偏好：${tone.trim()}。` : '',
+    profileLines.length ? ['账号画像（仅用于表达与受众适配，不能作为事实来源）：', ...profileLines].join('\n') : '',
+    '四级传播原则：',
+    '- 注意力拦截：标题写读者此刻的具体卡点、损失或反差，不写目录式知识点；钩子给预期价值凭证（反直觉冲突、损失预警、异常数据或信息缺口），不寒暄。',
+    '- 认知承接：开头直接给结论或第一层解释；短句短段，每段一个重点；给可照做的动作、步骤或数字。',
+    '- 社会扩散：结尾留一个低门槛的二选一或立场问题，并给一个收藏或转发给他人的具体理由。',
+    '- 媒介适配：遵守平台字数、语气和话题数量要求，同一套意思换成本平台的说法。',
+    '体检未通过项（优先全部修复）：',
+    propagationIssueLines(report).join('\n') || '（无）',
+    '改写规则：只使用素材和当前文案里已有的事实、数字与经历，不新增数据、亲历、承诺或评价；优先修未通过项，其余能不改就不改；可以改写标题和钩子，但保留原意，不做标题党；保持原话题数量级；不要输出解释。',
+    '只返回 JSON，不要代码围栏：{"title":"标题","body":"正文","tags":["话题"],"hook":"开场钩子"}',
+    '素材：',
+    source.slice(0, 6000),
+    '当前文案：',
+    `标题：${copy.title}`,
+    `正文：${copy.body}`,
+    `话题：${copy.tags.join('、')}`,
+    `钩子：${copy.hook}`,
+  ].filter(Boolean).join('\n');
+}
+
 function parseAnswer(text: string) {
   const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   const start = cleaned.indexOf('{'), end = cleaned.lastIndexOf('}');
-  const value = JSON.parse(start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned) as Record<string, unknown>;
+  let value: Record<string, unknown>;
+  try {
+    value = JSON.parse(start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned) as Record<string, unknown>;
+  } catch {
+    throw new Error('模型返回的不是有效的文案 JSON');
+  }
   const title = typeof value.title === 'string' ? value.title.trim() : '';
   const body = typeof value.body === 'string' ? value.body.trim() : '';
   const tags = Array.isArray(value.tags) ? value.tags.map(tag => String(tag).replace(/^#/, '').trim()).filter(Boolean) : [];
@@ -274,7 +322,57 @@ async function handleAsset(res: ServerResponse, kind: AssetKind, manualPath: str
   return sendJson(res, 200, {ok: true, asset: {path: selected, name: path.basename(selected), bytes: stat.size, ...(durationSec !== undefined ? {durationSec} : {})}});
 }
 
-export async function handlePublishApi(req: IncomingMessage, res: ServerResponse) {
+export type PublishRewriteDependencies = ConnectionDependencies & {
+  runText?: typeof runConnectionText;
+};
+
+/** 四级传播体检后的一键改写：用已接通的大模型按未通过项修稿，不自动发布。 */
+export async function rewritePropagationCopy(
+  input: unknown,
+  deps: PublishRewriteDependencies = {},
+): Promise<{copy: {title: string; body: string; tags: string[]; hook: string; review: CopyIssue[]}; platform: PublishPlatform; platformName: string; connection: {id: string; name: string; model: string}}> {
+  const body = (input && typeof input === 'object' && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
+  const platform = (typeof body.platform === 'string' ? body.platform : 'xiaohongshu') as PublishPlatform;
+  const style = PLATFORMS[platform];
+  if (!style) throw Error('还不支持这个平台');
+  const rawCopy = body.copy;
+  if (!rawCopy || typeof rawCopy !== 'object' || Array.isArray(rawCopy)) throw Error('先填写需要改写的文案');
+  const fields = rawCopy as Record<string, unknown>;
+  const copy: PropagationCopy = {
+    title: typeof fields.title === 'string' ? fields.title.trim() : '',
+    body: typeof fields.body === 'string' ? fields.body.trim() : '',
+    hook: typeof fields.hook === 'string' ? fields.hook.trim() : '',
+    tags: Array.isArray(fields.tags) ? fields.tags.map(tag => String(tag).replace(/^#/, '').trim()).filter(Boolean) : [],
+  };
+  if (!copy.title || !copy.body) throw Error('标题和正文都填写后再做传播体检改写');
+  const checkedProfile = validatePublishProfile(body.profile);
+  if (!checkedProfile.ok) throw Error(checkedProfile.error);
+  const tone = typeof body.tone === 'string' ? body.tone : '';
+  const source = typeof body.source === 'string' && body.source.trim() ? body.source.trim() : copy.body;
+  const report = checkPropagation(copy, platform);
+  if (!report.issues.length) throw Error('当前稿已通过四级传播体检，没有需要改的短板');
+  const preferred = typeof body.connectionId === 'string' && body.connectionId.trim() ? body.connectionId.trim() : undefined;
+  const status = topicModelStatus(preferred);
+  if (!status.available || !status.connectionId) throw Error(status.reason ?? '还没有接通可用的模型 API（在设置 → 接入里填 API 密钥并测试连接）');
+  const prompt = buildPropagationRewritePrompt({
+    source,
+    platform,
+    tone,
+    profile: checkedProfile.profile,
+    copy,
+    report,
+  });
+  const runText = deps.runText ?? runConnectionText;
+  const raw = await runText(status.connectionId, prompt, status.model, undefined, deps);
+  return {
+    copy: parseAnswer(raw),
+    platform,
+    platformName: style.name,
+    connection: { id: status.connectionId, name: status.name ?? status.connectionId, model: status.model ?? '' },
+  };
+}
+
+export async function handlePublishApi(req: IncomingMessage, res: ServerResponse, deps: PublishRewriteDependencies = {}) {
   const url = new URL(req.url || '/', 'http://localhost');
   if (url.pathname === '/asset' && req.method === 'POST') {
     try {
@@ -285,6 +383,14 @@ export async function handlePublishApi(req: IncomingMessage, res: ServerResponse
       return await handleAsset(res, kind, manualPath, body.check === true);
     } catch (error) {
       return sendJson(res, 500, {ok: false, error: error instanceof Error ? error.message : String(error)});
+    }
+  }
+  if (url.pathname === '/rewrite') {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: '传播体检改写只支持 POST' });
+    try {
+      return sendJson(res, 200, { ok: true, result: await rewritePropagationCopy(await bodyJson(req), deps) });
+    } catch (error) {
+      return sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
     }
   }
   if (url.pathname !== '/generate' || req.method !== 'POST') {

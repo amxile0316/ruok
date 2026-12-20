@@ -417,7 +417,8 @@ export default function TopicsPage() {
       <div>
         <p className="topics-kicker">选题 · 本机规则</p>
         <h1>智能选题</h1>
-        <p className="topics-lede">给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲和建议内容形式。默认在本机按规则生成、不调用模型；接通模型 API 后也可以让模型参考对标蒸馏/评论证据生成 10 条带依据选题，未接通时自动回落到规则生成。「热点取词」只读取公开 RSS 的标题来填关键词；还可以带入 YouTube 对标蒸馏的真实爆款数据，或抓取 YouTube 公开高赞评论、导入外部爆款/评论数据包（insights.json、CSV、Markdown 等）作为选题证据。不写稿、不发布。</p>
+        <p className="topics-lede">给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲和建议内容形式。</p>
+        <p className="topics-sublede">默认在本机按规则生成、不调用模型；接通模型 API 后可参考对标蒸馏或评论证据生成 10 条带依据选题，未接通或失败会自动回落。热点取词只读公开 RSS 标题；支持 YouTube 对标蒸馏、公开高赞评论、外部数据包（insights.json、CSV、Markdown 等）。不写稿、不发布。</p>
       </div>
       <Link className="topics-ghost" to="/">返回首页</Link>
     </header>
@@ -695,7 +696,7 @@ export default function TopicsPage() {
             </select>
           </label>
         )}
-        <p className="topics-hint">
+        <p className="topics-model-note" data-ready={modelStatus?.available ? 'true' : undefined}>
           {modelStatus === null
             ? '正在检查模型连接…未配置模型时规则生成照常可用。'
             : modelStatus.available
@@ -707,13 +708,13 @@ export default function TopicsPage() {
                 })()
               : `模型生成暂不可用：${modelStatus.reason ?? '还没有接通模型'}；不配置也能用上面的规则生成。`}
         </p>
-        {aiNote && <p className="topics-note" role="status">{aiNote}</p>}
-        <p className="topics-hint">同一关键词换一批会给不同的标题骨架；满意的那条存进选题篮，点「去写稿」会带着标题、钩子和大纲进入文案发布。</p>
+        {aiNote && <p className="topics-ai-note" role="status">{aiNote}</p>}
+        <p className="topics-hint topics-hint--foot">同一关键词换一批会给不同的标题骨架；满意的那条存进选题篮，点「去写稿」会带着标题、钩子和大纲进入文案发布。</p>
       </section>
 
       <section className="topics-result" aria-labelledby="topics-result-title">
         <div className="topics-result__head">
-          <h2 id="topics-result-title">这一批 · {batch.length} 条</h2>
+          <h2 id="topics-result-title">这一批<span className="topics-result__count">{batch.length} 条</span></h2>
           <span className="topics-tag">{platformName(platform)} · {angleName(angle)}</span>
         </div>
         {batch.length === 0
@@ -728,8 +729,11 @@ export default function TopicsPage() {
             {topic.format && <p className="topics-format"><span>建议形式</span>{topic.format}</p>}
             {topic.evidence && (
               <p className="topics-evidence">
-                <TrendingUp size={13} aria-hidden="true" />对标依据：{topic.evidence}
-                {topic.evidenceUrl && <> <a className="topics-inline-link" href={topic.evidenceUrl} target="_blank" rel="noopener noreferrer">看原视频</a></>}
+                <TrendingUp size={13} aria-hidden="true" />
+                <span className="topics-evidence__text">对标依据：{topic.evidence}</span>
+                {topic.evidenceUrl && (
+                  <a className="topics-evidence__link" href={topic.evidenceUrl} target="_blank" rel="noopener noreferrer">看原视频</a>
+                )}
               </p>
             )}
             <ol className="topics-outline">{topic.outline.map((line, lineIndex) => <li key={lineIndex}>{line}</li>)}</ol>
