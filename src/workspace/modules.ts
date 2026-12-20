@@ -2,7 +2,7 @@
 /** Eight workspace modules in three groups. The home page and the module dock read this one list, in this order. */
 export type WorkspaceModuleGroup = 'prepare' | 'make' | 'review'
 export type WorkspaceModuleOnly = 'koubo' | 'general'
-export type WorkspaceModuleId = 'topics' | 'library' | 'reader' | 'screen' | 'studio' | 'motion' | 'styles' | 'analytics' | 'talk' | 'publish'
+export type WorkspaceModuleId = 'topics' | 'library' | 'reader' | 'screen' | 'studio' | 'motion' | 'styles' | 'analytics' | 'crm' | 'talk' | 'publish'
 export type WorkspaceModule = {
   readonly id: WorkspaceModuleId
   readonly path: string
@@ -39,6 +39,7 @@ export const WORKSPACE_MODULES: readonly WorkspaceModule[] = [
   { id: 'motion', path: '/motion', name: '动效库', shortName: '动效库', description: '预览一组纯 CSS 动效，复制 keyframes 与类名直接用。', brief: '15 个可复制的 CSS 动效', group: 'make' },
   { id: 'publish', path: '/publish', name: '文案发布', shortName: '文案发布', description: '用本机智能体生成文案，管理本地草稿、审核、排期与人工发布确认。', brief: '草稿审核、排期与人工发布', group: 'review' },
   { id: 'analytics', path: '/analytics', name: '运营分析', shortName: '运营分析', description: '录入作品数据，做单条面板、跨作品对比与内容归因。', brief: '记录作品，找规律', group: 'review' },
+  { id: 'crm', path: '/crm', name: '客户运营', shortName: '客户运营', description: '把评论、私信和线索收进本机客户池：自动打标签、画像、跟进任务、话术库与来源漏斗。', brief: '客户池、标签与跟进', group: 'review' },
 ]
 
 export function workspaceModuleById(id: WorkspaceModuleId) {
