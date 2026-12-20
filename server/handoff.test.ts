@@ -15,6 +15,7 @@ test('带对标依据的选题会把依据一并带进写稿素材；没有依�
 
 test('选题篮里只有标题和钩子也能带进写稿',()=>{
   assert.equal(topicSource({title:'一条选题',hook:'一个钩子'}),'一条选题\n\n一个钩子');
+  assert.equal(topicSource({title:'一条选题',hook:'一个钩子',format:'清单图文',outline:['开场'],evidence:'来自评论'}),'一条选题\n\n一个钩子\n\n建议形式：清单图文\n\n1. 开场\n\n对标依据：来自评论');
   assert.equal(topicSource({title:'空大纲',hook:'钩子',outline:[]}),'空大纲\n\n钩子');
 });
 

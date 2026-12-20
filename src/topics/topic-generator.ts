@@ -22,6 +22,19 @@ export type TopicInsight = {
   }[]
   readonly keywords: readonly {readonly word: string; readonly count: number}[]
   readonly bestBucket: {readonly label: string; readonly medianViews: number | null; readonly count: number} | null
+  /** 高赞评论原话：来自 YouTube 评论采集或导入的数据包。 */
+  readonly comments?: readonly {
+    readonly text: string
+    readonly likes: number | null
+    readonly videoTitle?: string
+    readonly videoUrl?: string
+  }[]
+  /** 评论需求分组：例如痛点/疑问/反对意见及代表原话。 */
+  readonly voiceGroups?: readonly {
+    readonly tag: string
+    readonly quotes: readonly string[]
+    readonly count: number
+  }[]
 }
 
 export type Topic = {
@@ -33,6 +46,8 @@ export type Topic = {
   readonly platform: TopicPlatform
   /** How long the finished clip should run. */
   readonly duration: string
+  /** 建议的内容形式：图文清单、口播、实测对比、教程演示等。 */
+  readonly format?: string
   /** 这条选题引用的对标数据依据；没有参考蒸馏时省略。 */
   readonly evidence?: string
   /** 依据对应的原视频链接（来自对标爆款榜），选题卡上直接可点。 */
@@ -63,6 +78,43 @@ const DURATIONS: Readonly<Record<TopicPlatform, string>> = {
 
 /** 各平台建议时长：模型生成的选题也按同一套口径填。 */
 export const topicDuration = (platform: TopicPlatform): string => DURATIONS[platform]
+
+const FORMAT_SUGGESTIONS: Readonly<Record<TopicPlatform, Readonly<Record<TopicAngle, string>>>> = {
+  xiaohongshu: {
+    checklist: '清单图文（可配 45 秒口播）',
+    review: '实测笔记图文 + 前后对比图',
+    contrarian: '观点图文 + 60 秒口播',
+    pitfall: '避坑清单图文',
+    tutorial: '步骤教程图文 / 录屏',
+  },
+  douyin: {
+    checklist: '快节奏口播 + 字幕清单',
+    review: '实测对比口播 + 过程截图',
+    contrarian: '观点口播 + 反例演示',
+    pitfall: '情景演示 + 避坑字幕',
+    tutorial: '录屏演示 + 分步字幕',
+  },
+  shipinhao: {
+    checklist: '真人出镜口播 + 要点字幕',
+    review: '真人复盘口播 + 数据截图',
+    contrarian: '真人观点口播 + 案例对照',
+    pitfall: '真人提醒口播 + 情景还原',
+    tutorial: '真人演示 + 步骤字幕',
+  },
+  bilibili: {
+    checklist: '中视频清单讲解 + 图示',
+    review: '实测复盘 + 屏幕录制',
+    contrarian: '观点解析 + 案例对照',
+    pitfall: '避坑指南 + 演示片段',
+    tutorial: '全流程录屏教程',
+  },
+}
+
+/** 各平台 × 角度的建议内容形式；规则生成与模型缺省兜底共用。 */
+export const suggestedTopicFormat = (platform: TopicPlatform, angle: TopicAngle): string =>
+  FORMAT_SUGGESTIONS[platform][angle]
+
+const truncateEvidence = (text: string, max = 56) => (text.length > max ? `${text.slice(0, max)}…` : text)
 
 const ANGLE_WORDS: Readonly<Record<TopicAngle, readonly string[]>> = {
   checklist: ['清单', '步骤', '检查表', '方法'],
@@ -229,6 +281,21 @@ export function pickEvidence(
   }
   const top = insight.keywords.slice(0, 3)
   if (top.length) parts.push(`对标高频词：${top.map(item => `${item.word}×${item.count}`).join('、')}`)
+  const comments = insight.comments?.filter(comment => comment.text.trim()) ?? []
+  if (comments.length) {
+    const comment = comments[index % comments.length]
+    if (comment) {
+      const likes = comment.likes !== null ? `（${compactViews(comment.likes)} 赞）` : ''
+      parts.push(`高赞评论${likes}：「${truncateEvidence(comment.text)}」`)
+    }
+  } else {
+    const groups = insight.voiceGroups?.filter(group => group.quotes.length) ?? []
+    if (groups.length) {
+      const group = groups[index % groups.length]
+      const quote = group?.quotes[0]
+      if (group && quote) parts.push(`评论需求「${group.tag}」：「${truncateEvidence(quote)}」`)
+    }
+  }
   return {text: parts.join('；'), ...(video ? {url: video.url} : {})}
 }
 
@@ -269,6 +336,7 @@ export function generateTopics(
       angle,
       platform,
       duration: DURATIONS[platform],
+      format: suggestedTopicFormat(platform, angle),
       ...(evidence.text ? {evidence: evidence.text} : {}),
       ...(evidence.url ? {evidenceUrl: evidence.url} : {}),
     })

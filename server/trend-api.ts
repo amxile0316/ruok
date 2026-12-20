@@ -5,10 +5,16 @@ import {bodyJson,sendJson} from './http.ts';
 export type TrendSource = {readonly id:string;readonly name:string;readonly url:string;readonly note:string};
 
 export const TREND_SOURCES:readonly TrendSource[]=[
-  {id:'sspai',name:'少数派',url:'https://sspai.com/feed',note:'效率工具与创作方法'},
-  {id:'36kr',name:'36氪',url:'https://36kr.com/feed',note:'科技与商业动态'},
-  {id:'v2ex',name:'V2EX',url:'https://www.v2ex.com/index.xml',note:'开发者社区热帖'},
-  {id:'ruanyf',name:'阮一峰周刊',url:'https://www.ruanyifeng.com/blog/atom.xml',note:'每周技术与工具周刊'},
+  {id:'ylzbl',name:'娱乐资本论',url:'https://ylzbl.com/feed',note:'AI 剧、漫剧与泛文娱产业'},
+  {id:'zhidx',name:'智东西',url:'https://www.zhidx.com/rss',note:'AI 视频模型与智能产业'},
+  {id:'qbitai',name:'量子位',url:'https://www.qbitai.com/feed',note:'AI 模型、生成式视频与创作工具'},
+  {id:'aiera',name:'新智元',url:'https://www.aiera.com.cn/feed',note:'AI 前沿与多模态动态'},
+  {id:'leiphone',name:'雷峰网',url:'https://www.leiphone.com/feed',note:'AI 技术与产业深度'},
+  {id:'awn-genai',name:'AWN 生成式AI',url:'https://www.awn.com/tag/generative-ai/rss.xml',note:'全球动画行业 AI 动画与视效'},
+  {id:'cartoonbrew',name:'Cartoon Brew',url:'https://www.cartoonbrew.com/feed',note:'动画产业与 AI 动画制作'},
+  {id:'nofilmschool',name:'No Film School',url:'https://nofilmschool.com/feed',note:'AI 电影制作、工具与教程'},
+  {id:'variety-ai',name:'Variety AI',url:'https://variety.com/t/artificial-intelligence/feed/',note:'好莱坞 AI 影视、VFX 与制片动态'},
+  {id:'comfyui',name:'ComfyUI Blog',url:'https://blog.comfy.org/feed',note:'开源 AI 图像/视频/漫剧创作工作流'},
 ];
 
 export type TrendItem={readonly title:string;readonly link?:string;readonly publishedAt?:string};

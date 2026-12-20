@@ -11,6 +11,7 @@ import {
   TOPIC_ANGLES,
   TOPIC_PLATFORMS,
   pickEvidence,
+  suggestedTopicFormat,
   topicDuration,
   type Topic,
   type TopicAngle,
@@ -97,10 +98,21 @@ const viralSchema = z.object({
 
 const insightSchema = z.object({
   source: z.string().max(300),
-  channels: z.array(z.string().max(200)).max(10),
-  viral: z.array(viralSchema).max(10),
+  channels: z.array(z.string().max(200)).max(50),
+  viral: z.array(viralSchema).max(50),
   keywords: z.array(z.object({ word: z.string().max(120), count: z.number() })).max(20),
   bestBucket: z.object({ label: z.string().max(120), medianViews: z.number().nullable(), count: z.number() }).nullable(),
+  comments: z.array(z.object({
+    text: z.string().max(1200),
+    likes: z.number().nullable(),
+    videoTitle: z.string().max(300).optional(),
+    videoUrl: z.string().max(600).optional(),
+  })).max(20).optional(),
+  voiceGroups: z.array(z.object({
+    tag: z.string().max(80),
+    quotes: z.array(z.string().max(1200)).max(10),
+    count: z.number(),
+  })).max(10).optional(),
 });
 
 const platformSchema = z.enum(['xiaohongshu', 'douyin', 'shipinhao', 'bilibili']);
@@ -138,9 +150,11 @@ function promptOf(input: {
   ];
   if (input.insight) {
     const insight = input.insight;
-    lines.push('', '可参考的对标数据（来自 YouTube 对标频道公开数据蒸馏，引用时保持数字一致，不要编造）：');
+    const comments = insight.comments ?? [];
+    const groups = insight.voiceGroups ?? [];
+    lines.push('', '可参考的对标数据（来自 YouTube 对标频道公开数据蒸馏、YouTube 高赞评论或导入的爆款/评论证据包，引用时保持数字与原话一致，不要编造）：');
     lines.push(`- 来源：${insight.source}`);
-    if (insight.channels.length) lines.push(`- 对标频道：${insight.channels.join('、')}`);
+    if (insight.channels.length) lines.push(`- 对标频道/样本：${insight.channels.join('、')}`);
     if (insight.bestBucket && insight.bestBucket.medianViews !== null) {
       lines.push(`- 最佳时长档位：${insight.bestBucket.label}（播放中位数 ${compactViews(insight.bestBucket.medianViews)}，${insight.bestBucket.count} 条）`);
     }
@@ -154,18 +168,36 @@ function promptOf(input: {
         lines.push(`  · [${video.videoId}]《${video.title}》（${video.channelTitle}，${compactViews(video.views)} 播放${multiple}，${video.bucketLabel}）`);
       }
     }
+    if (groups.length) {
+      lines.push('- 评论需求分组（观众原话，可用来找痛点与选题切口）：');
+      for (const group of groups.slice(0, 6)) {
+        const quotes = group.quotes.slice(0, 3).map(quote => `「${quote}」`).join('、');
+        lines.push(`  · ${group.tag}（${group.count} 条）：${quotes}`);
+      }
+    }
+    if (comments.length) {
+      lines.push('- 高赞评论（按点赞从高到低）：');
+      for (const comment of comments.slice(0, 10)) {
+        const likes = comment.likes !== null ? `${compactViews(comment.likes)} 赞` : '赞数未知';
+        const from = comment.videoTitle ? `，来自《${comment.videoTitle}》` : '';
+        lines.push(`  · 「${comment.text}」（${likes}${from}）`);
+      }
+    }
     if (input.focusVideoId) {
       lines.push(`- 这次整批选题都要围绕爆款 [${input.focusVideoId}] 的同款思路来做，并在 evidence 里引用它的标题与数据。`);
     }
-    lines.push('- 每条选题的 evidence 要写清引用了哪条爆款或哪个档位/高频词；没有数据支撑时不要编数字。');
+    lines.push('- 每条选题的 evidence 要写清引用了哪条爆款、哪条评论/评论需求或哪个档位/高频词；没有数据支撑时不要编数字，引用评论原话时不要改意思。');
+    if (groups.length || comments.length) {
+      lines.push('- 优先把高赞评论里的真实痛点和疑问转成选题：标题回应需求，outline 给出可照做的解法，不要只复述评论。');
+    }
   } else {
-    lines.push('', '当前没有对标蒸馏数据：evidence 留空字符串即可，不要编造任何数据。');
+    lines.push('', '当前没有对标蒸馏或评论证据数据：evidence 留空字符串即可，不要编造任何数据。');
   }
   lines.push(
     '',
     '只返回 JSON，不要代码围栏，也不要多余说明。格式：',
-    '{"topics":[{"title":"标题","hook":"前 3 秒开场句","outline":["第一步","第二步","第三步"],"evidence":"对标依据"}]}',
-    `要求：正好 ${TOPIC_COUNT} 条；标题贴合${platform.name}（${platform.note}）；标题之间不要重复；outline 写 3–4 条能照做的步骤；hook 一句口语化的开场。`,
+    '{"topics":[{"title":"标题","hook":"前 3 秒开场句","outline":["第一步","第二步","第三步"],"evidence":"对标依据","format":"建议内容形式"}]}',
+    `要求：正好 ${TOPIC_COUNT} 条；标题贴合${platform.name}（${platform.note}）；标题之间不要重复；outline 写 3–4 条能照做的步骤；hook 一句口语化的开场；format 写一句具体内容形式建议（如清单图文、口播、实测对比、教程演示），与平台和角度匹配。`,
   );
   return lines.join('\n');
 }
@@ -175,6 +207,7 @@ const itemSchema = z.object({
   hook: z.string().nullish(),
   outline: z.union([z.array(z.string()), z.string()]).nullish(),
   evidence: z.string().nullish(),
+  format: z.string().nullish(),
 });
 const payloadSchema = z.union([z.object({ topics: z.array(itemSchema) }), z.array(itemSchema)]);
 
@@ -231,6 +264,7 @@ export function topicsFromModelText(
       if (hit) url = hit.url;
     }
     const evidence = rawEvidence || fallback.text;
+    const format = clean(item.format ?? '', 80) || suggestedTopicFormat(input.platform, input.angle);
     topics.push({
       id: `ai-${seed}-${index}-${input.platform}-${input.angle}`,
       title,
@@ -239,6 +273,7 @@ export function topicsFromModelText(
       angle: input.angle,
       platform: input.platform,
       duration: topicDuration(input.platform),
+      format,
       ...(evidence ? { evidence } : {}),
       ...(url ? { evidenceUrl: url } : {}),
     });
@@ -269,7 +304,7 @@ export async function generateTopicsWithAi(
     ...(typeof input.seed === 'number' ? { seed: input.seed } : {}),
     insight: input.insight ?? null,
   });
-  if (!checked.success) throw Error('选题参数不正确：需要关键词、平台和角度，蒸馏依据格式要完整');
+  if (!checked.success) throw Error('选题参数不正确：需要关键词、平台和角度，对标/评论依据格式要完整');
   const parsed = checked.data;
   const preferred = typeof parsed.connectionId === 'string' && parsed.connectionId.trim() ? parsed.connectionId.trim() : undefined;
   const status = topicModelStatus(preferred);

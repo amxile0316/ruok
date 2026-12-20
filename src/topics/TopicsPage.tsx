@@ -1,8 +1,11 @@
 // Added by the RUOK fork on 2026-11-17: 智能选题 module page (local rules, no network).
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { insightFromEvidencePack, mergeTopicInsights, parseEvidencePack, type EvidencePack } from './topic-evidence'
+import { loadEvidencePacks, removeEvidencePack, saveEvidencePack } from './evidence-store'
+import { fetchYouTubeCommentEvidence } from './topic-evidence-client'
 import { Link, useNavigate } from 'react-router'
-import { Check, Copy, Lightbulb, PenLine, RefreshCw, Sparkles, Trash2, TrendingUp } from 'lucide-react'
-import { TOPIC_ANGLES, TOPIC_PLATFORMS, generateTopics, insightFromDistill, type Topic, type TopicAngle, type TopicPlatform } from './topic-generator'
+import { Check, Copy, Lightbulb, MessageSquare, PenLine, RefreshCw, Sparkles, Trash2, TrendingUp, Upload } from 'lucide-react'
+import { TOPIC_ANGLES, TOPIC_PLATFORMS, generateTopics, insightFromDistill, type Topic, type TopicAngle, type TopicInsight, type TopicPlatform } from './topic-generator'
 import { fetchTopicModelStatus, generateTopicsWithModel, type TopicModelStatus } from './topic-ai-client'
 import { copyText } from '@/workspace/clipboard'
 import { takeTopicsHandoff, topicSource, writePublishHandoff, type TopicsHandoff } from '@/workspace/handoff'
@@ -11,6 +14,8 @@ import './topics.css'
 
 const SAVED_KEY = 'ruok-topic-basket'
 const AI_SOURCE_KEY = 'ruok.topics.ai-connection.v1'
+const YOUTUBE_KEY_STORAGE = 'ruok.youtube.apiKey'
+const MAX_IMPORT_BYTES = 2_000_000
 
 const loadAiSource = (): string => {
   try { return window.localStorage.getItem(AI_SOURCE_KEY) ?? '' } catch { return '' }
@@ -22,7 +27,7 @@ const saveAiSource = (connectionId: string) => {
   } catch { /* 存不下只影响下次默认选择 */ }
 }
 
-type SavedTopic = Pick<Topic, 'id' | 'title' | 'hook' | 'angle' | 'platform'> & { readonly savedAt: number; readonly evidence?: string; readonly evidenceUrl?: string }
+type SavedTopic = Pick<Topic, 'id' | 'title' | 'hook' | 'angle' | 'platform' | 'format'> & { readonly savedAt: number; readonly evidence?: string; readonly evidenceUrl?: string }
 type TrendSourceOption = { readonly id: string; readonly name: string; readonly note: string }
 type TrendItem = { readonly title: string; readonly link?: string; readonly publishedAt?: string }
 type TrendResponse = { ok?: boolean; error?: string; source?: { name: string }; fetchedAt?: string; cached?: boolean; items?: TrendItem[] }
@@ -41,9 +46,16 @@ function loadSaved(): SavedTopic[] {
 }
 
 /** 选题 → 文案发布: the draft carries title, hook and outline, so the writer starts from the chosen topic. */
-type HandoffTopic = Pick<Topic, 'title' | 'hook' | 'platform' | 'angle'> & {readonly outline?: readonly string[]; readonly evidence?: string; readonly evidenceUrl?: string}
+type HandoffTopic = Pick<Topic, 'title' | 'hook' | 'platform' | 'angle' | 'format'> & {readonly outline?: readonly string[]; readonly evidence?: string; readonly evidenceUrl?: string}
 
 const fmtInsightViews = (value: number | null) => (value === null ? '—' : value >= 10000 ? `${(value / 10000).toFixed(1)} 万` : value.toLocaleString('zh-CN'))
+const packStats = (pack: EvidencePack) => [
+  pack.videos.length ? `${pack.videos.length} 条爆款` : '',
+  pack.comments.length ? `${pack.comments.length} 条评论` : '',
+  pack.voiceGroups.length ? `${pack.voiceGroups.length} 组需求` : '',
+  pack.suggestedTopics.length ? `${pack.suggestedTopics.length} 条原有选题` : '',
+].filter(Boolean).join(' · ') || '只有关键词'
+const fmtPackTime = (value: number) => new Date(value).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'})
 
 export default function TopicsPage() {
   const navigate = useNavigate()
@@ -69,6 +81,18 @@ export default function TopicsPage() {
   const [trendMeta, setTrendMeta] = useState<{ name: string; fetchedAt: string; cached: boolean } | null>(null)
   const [trendError, setTrendError] = useState('')
   const [trendBusy, setTrendBusy] = useState(false)
+  const [evidencePacks, setEvidencePacks] = useState<EvidencePack[]>(() => loadEvidencePacks())
+  const [selectedEvidenceId, setSelectedEvidenceId] = useState(() => loadEvidencePacks()[0]?.id ?? '')
+  const [useEvidence, setUseEvidence] = useState(() => loadEvidencePacks().length > 0)
+  const [importText, setImportText] = useState('')
+  const [evidenceNote, setEvidenceNote] = useState('')
+  const [ytVideos, setYtVideos] = useState('')
+  const [ytLimit, setYtLimit] = useState('20')
+  const [ytKey, setYtKey] = useState(() => {
+    try { return window.localStorage.getItem(YOUTUBE_KEY_STORAGE) ?? '' } catch { return '' }
+  })
+  const [ytBusy, setYtBusy] = useState(false)
+  const importFileRef = useRef<HTMLInputElement>(null)
   const handed = useRef(false)
 
   useEffect(() => { setSaved(loadSaved()) }, [])
@@ -112,7 +136,20 @@ export default function TopicsPage() {
     [history, distillSavedAt],
   )
   const fullInsight = useMemo(() => (distill ? insightFromDistill(distill.result) : null), [distill])
-  const activeInsight = useInsight ? fullInsight : null
+  const selectedPack = useMemo(
+    () => evidencePacks.find(item => item.id === selectedEvidenceId) ?? evidencePacks[0] ?? null,
+    [evidencePacks, selectedEvidenceId],
+  )
+  const evidenceInsight = useMemo(() => (selectedPack ? insightFromEvidencePack(selectedPack) : null), [selectedPack])
+  const activeInsight = useMemo(
+    () => mergeTopicInsights(useInsight ? fullInsight : null, useEvidence ? evidenceInsight : null),
+    [useInsight, fullInsight, useEvidence, evidenceInsight],
+  )
+
+  const regenerate = (nextInsight: TopicInsight | null, nextSeed = seed) => {
+    setFocusVideoId('')
+    setBatch(generateTopics(keyword, platform, angle, nextSeed, nextInsight))
+  }
 
   const generate = (nextSeed = seed) => {
     setFocusVideoId('')
@@ -124,8 +161,110 @@ export default function TopicsPage() {
   const toggleInsight = () => {
     const next = !useInsight
     setUseInsight(next)
+    regenerate(mergeTopicInsights(next ? fullInsight : null, useEvidence ? evidenceInsight : null))
+  }
+
+  const toggleEvidence = () => {
+    const next = !useEvidence
+    setUseEvidence(next)
+    regenerate(mergeTopicInsights(useInsight ? fullInsight : null, next ? evidenceInsight : null))
+  }
+
+  /** 选中/重新应用一份证据包：保存已在 localStorage，随即带入当前条件重算这一批。 */
+  const applyEvidencePack = (pack: EvidencePack, packs: EvidencePack[], message: string) => {
+    setEvidencePacks(packs)
+    setSelectedEvidenceId(pack.id)
+    setUseEvidence(true)
+    regenerate(mergeTopicInsights(useInsight ? fullInsight : null, insightFromEvidencePack(pack)))
+    setEvidenceNote(message)
+  }
+
+  const chooseEvidencePack = (id: string) => {
+    const pack = evidencePacks.find(item => item.id === id)
+    if (!pack) return
+    setSelectedEvidenceId(id)
+    setUseEvidence(true)
     setFocusVideoId('')
-    setBatch(generateTopics(keyword, platform, angle, seed, next ? fullInsight : null))
+    regenerate(mergeTopicInsights(useInsight ? fullInsight : null, insightFromEvidencePack(pack)))
+    flash(`已用证据包「${pack.name}」重算这一批`)
+  }
+
+  const importEvidenceText = (text: string, fileName?: string) => {
+    try {
+      const pack = parseEvidencePack(text, fileName ? {fileName} : {})
+      const packs = saveEvidencePack(pack)
+      applyEvidencePack(
+        pack,
+        packs,
+        `已保存「${pack.name}」：${packStats(pack)}${pack.warnings.length ? `；注意：${pack.warnings.join('；')}` : ''}`,
+      )
+      setImportText('')
+      flash('已导入数据包并带入选题')
+    } catch (error) {
+      setEvidenceNote(`导入失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (file.size > MAX_IMPORT_BYTES) {
+      setEvidenceNote('导入失败：数据包超过 2MB，请只导出需要的评论/爆款，或拆成多份导入')
+      return
+    }
+    try {
+      importEvidenceText(await file.text(), file.name)
+    } catch {
+      setEvidenceNote('导入失败：文件读取不到，请重试')
+    }
+  }
+
+  const removePack = (id: string) => {
+    const nextPacks = removeEvidencePack(id)
+    setEvidencePacks(nextPacks)
+    if (selectedEvidenceId !== id) {
+      flash('已删除证据包')
+      return
+    }
+    const nextSelected = nextPacks[0] ?? null
+    setSelectedEvidenceId(nextSelected?.id ?? '')
+    setUseEvidence(Boolean(nextSelected))
+    regenerate(mergeTopicInsights(useInsight ? fullInsight : null, nextSelected ? insightFromEvidencePack(nextSelected) : null))
+    flash(nextSelected ? `已删除，切到证据包「${nextSelected.name}」` : '已删除最后一份证据包')
+  }
+
+  /** 抓取 YouTube 公开一级高赞评论：走本机服务端官方 API，Key 只在本机复用，不写入证据包。 */
+  const fetchYtComments = async () => {
+    if (ytBusy) return
+    if (!ytVideos.trim()) {
+      setEvidenceNote('先贴 1–5 个 YouTube 视频链接，再抓取高赞评论')
+      return
+    }
+    const numeric = Number(ytLimit)
+    const limit = Number.isFinite(numeric) ? Math.min(50, Math.max(5, Math.round(numeric))) : 20
+    setYtBusy(true)
+    setEvidenceNote('')
+    try {
+      if (ytKey.trim()) {
+        try { window.localStorage.setItem(YOUTUBE_KEY_STORAGE, ytKey.trim()) } catch { /* 存不了就只用于这一次 */ }
+      }
+      const pack = await fetchYouTubeCommentEvidence({videos: ytVideos, limit, apiKey: ytKey})
+      setYtLimit(String(limit))
+      const packs = saveEvidencePack(pack)
+      applyEvidencePack(
+        pack,
+        packs,
+        pack.warnings.length
+          ? `已抓取 ${pack.videos.length} 个视频的 ${pack.comments.length} 条高赞评论并带入选题；注意：${pack.warnings.join('；')}`
+          : `已抓取 ${pack.videos.length} 个视频的 ${pack.comments.length} 条高赞评论并带入选题`,
+      )
+      flash(`已采集 ${pack.comments.length} 条高赞评论`)
+    } catch (error) {
+      setEvidenceNote(`YouTube 评论抓取失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setYtBusy(false)
+    }
   }
 
   const refreshDistill = () => {
@@ -145,7 +284,7 @@ export default function TopicsPage() {
     if (!picked) return
     const insight = insightFromDistill(picked.result)
     setUseInsight(true)
-    setBatch(generateTopics(keyword, platform, angle, seed, insight))
+    setBatch(generateTopics(keyword, platform, angle, seed, mergeTopicInsights(insight, useEvidence ? evidenceInsight : null)))
     flash(`已切换到 ${new Date(picked.savedAt).toLocaleDateString('zh-CN')} 的对标蒸馏`)
   }
 
@@ -158,7 +297,8 @@ export default function TopicsPage() {
     setFocusVideoId(video.videoId)
     const nextSeed = seed + 1
     setSeed(nextSeed)
-    setBatch(generateTopics(nextKeyword, platform, angle, nextSeed, fullInsight, { focusVideoId: video.videoId }))
+    const insight = mergeTopicInsights(fullInsight, useEvidence ? evidenceInsight : null)
+    setBatch(generateTopics(nextKeyword, platform, angle, nextSeed, insight, { focusVideoId: video.videoId }))
     flash(`已按爆款《${video.title}》生成同款选题（整批引用它作依据）`)
   }
 
@@ -258,6 +398,7 @@ export default function TopicsPage() {
         angle: topic.angle,
         platform: topic.platform,
         savedAt: Date.now(),
+        ...(topic.format ? { format: topic.format } : {}),
         ...(topic.evidence ? { evidence: topic.evidence } : {}),
         ...(topic.evidenceUrl ? { evidenceUrl: topic.evidenceUrl } : {}),
       }, ...current].slice(0, 60))
@@ -276,7 +417,7 @@ export default function TopicsPage() {
       <div>
         <p className="topics-kicker">选题 · 本机规则</p>
         <h1>智能选题</h1>
-        <p className="topics-lede">给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲。默认在本机按规则生成、不调用模型；接通模型 API 后也可以让模型参考对标蒸馏生成 10 条带依据选题，未接通时自动回落到规则生成。「热点取词」只读取公开 RSS 的标题来填关键词；还可以带入最近多次 YouTube 对标蒸馏的真实爆款数据作为依据（附原视频链接）。不写稿、不发布。</p>
+        <p className="topics-lede">给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲和建议内容形式。默认在本机按规则生成、不调用模型；接通模型 API 后也可以让模型参考对标蒸馏/评论证据生成 10 条带依据选题，未接通时自动回落到规则生成。「热点取词」只读取公开 RSS 的标题来填关键词；还可以带入 YouTube 对标蒸馏的真实爆款数据，或抓取 YouTube 公开高赞评论、导入外部爆款/评论数据包（insights.json、CSV、Markdown 等）作为选题证据。不写稿、不发布。</p>
       </div>
       <Link className="topics-ghost" to="/">返回首页</Link>
     </header>
@@ -368,6 +509,155 @@ export default function TopicsPage() {
           )}
         </div>
 
+        <h2>评论证据 / 导入数据包</h2>
+        <div className="topics-insight topics-evidence-panel">
+          <div className="topics-evidence__subhead"><MessageSquare size={13} aria-hidden="true" />YouTube 高赞评论（官方 API）</div>
+          <label className="topics-field">
+            <span>视频链接（1–5 个，每行一个，支持 watch / youtu.be / shorts / 11 位 ID）</span>
+            <textarea
+              rows={2}
+              value={ytVideos}
+              onChange={event => setYtVideos(event.target.value)}
+              placeholder={'https://www.youtube.com/watch?v=...\nhttps://youtu.be/...'}
+              spellCheck={false}
+            />
+          </label>
+          <div className="topics-evidence__grid">
+            <label className="topics-field">
+              <span>YouTube API Key（只在本机复用，不写进证据包）</span>
+              <input
+                type="password"
+                value={ytKey}
+                onChange={event => setYtKey(event.target.value)}
+                placeholder="留空则用环境变量 RUOK_YOUTUBE_API_KEY"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+            <label className="topics-field topics-evidence__limit">
+              <span>每视频评论数（5–50）</span>
+              <input type="number" min={5} max={50} value={ytLimit} onChange={event => setYtLimit(event.target.value)} />
+            </label>
+          </div>
+          <div className="topics-evidence__actions">
+            <button type="button" className="topics-btn topics-btn--ai" disabled={ytBusy} onClick={() => { void fetchYtComments() }}>
+              <MessageSquare size={13} aria-hidden="true" />{ytBusy ? '抓取评论中…' : '抓取高赞评论'}
+            </button>
+            <span className="topics-hint">只读公开一级评论，按点赞排序；最多 5 个视频 × 每视频 50 条，不抓楼中楼，也不会保存或展示 Key。</span>
+          </div>
+
+          <div className="topics-evidence__subhead"><Upload size={13} aria-hidden="true" />导入数据包</div>
+          <textarea
+            className="topics-evidence__paste"
+            rows={3}
+            value={importText}
+            onChange={event => setImportText(event.target.value)}
+            placeholder="粘贴 insights.json / 原始 YouTube 评论 JSON / CSV / Markdown 笔记…"
+            spellCheck={false}
+            aria-label="导入数据包内容"
+          />
+          <div className="topics-evidence__actions">
+            <input
+              ref={importFileRef}
+              type="file"
+              accept=".json,.csv,.tsv,.md,.txt,application/json,text/csv,text/markdown,text/plain"
+              hidden
+              onChange={event => { void handleImportFile(event) }}
+            />
+            <button type="button" className="topics-btn" onClick={() => importFileRef.current?.click()}>
+              <Upload size={13} aria-hidden="true" />选择文件
+            </button>
+            <button type="button" className="topics-btn" disabled={!importText.trim()} onClick={() => importEvidenceText(importText)}>
+              <Check size={13} aria-hidden="true" />解析并保存
+            </button>
+          </div>
+          <p className="topics-hint">支持 viral-topic-distill 的 insights.json、YouTube 评论原始 JSON、CSV（标题/评论列）、Markdown 笔记；只在本机解析、保存最近 5 份，不上传。</p>
+          {evidenceNote && <p className="topics-evidence__note" role="status">{evidenceNote}</p>}
+
+          {evidencePacks.length > 0 && (
+            <div className="topics-evidence__saved">
+              <div className="topics-insight__row">
+                <span className="topics-tag">已保存证据包 {evidencePacks.length} 份 · 只存在本机</span>
+                <label className="topics-insight__toggle">
+                  <input type="checkbox" checked={useEvidence} onChange={toggleEvidence} />带入选题
+                </label>
+              </div>
+              <ul className="topics-evidence__packs">
+                {evidencePacks.map(pack => (
+                  <li key={pack.id} data-selected={pack.id === selectedPack?.id || undefined}>
+                    <button
+                      type="button"
+                      className="topics-evidence__pack"
+                      aria-pressed={pack.id === selectedPack?.id}
+                      onClick={() => chooseEvidencePack(pack.id)}
+                    >
+                      <strong>{pack.name}</strong>
+                      <em>{pack.sourceLabel} · {packStats(pack)} · {fmtPackTime(pack.createdAt)}</em>
+                    </button>
+                    <button
+                      type="button"
+                      className="topics-icon"
+                      aria-label={`删除证据包：${pack.name}`}
+                      title="删除证据包"
+                      onClick={() => removePack(pack.id)}
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {selectedPack && (
+                <div className="topics-evidence__detail">
+                  <p className="topics-hint">{selectedPack.summary}</p>
+                  {selectedPack.keywords.length > 0 && (
+                    <div className="topics-insight__chips">
+                      <span className="topics-hint">证据高频词（点一下填入关键词）</span>
+                      {selectedPack.keywords.slice(0, 8).map(item => (
+                        <button key={item.word} type="button" className="topics-chip" onClick={() => { setKeyword(item.word); flash(`已填入关键词：${item.word}`) }}>{item.word} ×{item.count}</button>
+                      ))}
+                    </div>
+                  )}
+                  {selectedPack.voiceGroups.length > 0 && (
+                    <ul className="topics-evidence__groups">
+                      {selectedPack.voiceGroups.slice(0, 4).map(group => (
+                        <li key={group.tag}>
+                          <span className="topics-chip topics-chip--static">{group.tag} ×{group.count}</span>
+                          <em>{group.quotes[0]}</em>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {selectedPack.comments.length > 0 && (
+                    <ul className="topics-evidence__comments">
+                      {selectedPack.comments.slice(0, 4).map((comment, index) => (
+                        <li key={`${index}-${comment.text}`}>
+                          <span>{comment.text}</span>
+                          <em>{comment.likes !== null ? `${fmtInsightViews(comment.likes)} 赞` : '赞数未知'}{comment.videoTitle ? ` · ${comment.videoTitle}` : ''}</em>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {selectedPack.suggestedTopics.length > 0 && (
+                    <ul className="topics-evidence__topics">
+                      {selectedPack.suggestedTopics.slice(0, 4).map((topic, index) => (
+                        <li key={`${index}-${topic.title}`}>
+                          <span>{topic.title}</span>
+                          {topic.format && <em>建议形式：{topic.format}</em>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {selectedPack.warnings.length > 0 && <p className="topics-trend__error" role="status">{selectedPack.warnings.join('；')}</p>}
+                  <div className="topics-insight__actions">
+                    <button type="button" className="topics-btn topics-btn--small" onClick={() => chooseEvidencePack(selectedPack.id)}>用这份证据重算这一批</button>
+                    <span className="topics-hint">{selectedPack.comments.length ? '规则/模型会优先把高赞评论与需求分组写成选题依据。' : '会按证据里的选题/爆款/原话生成带依据选题。'}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         <h2>平台</h2>
         <div className="topics-chips" role="group" aria-label="发布平台">
           {TOPIC_PLATFORMS.map(item => <button key={item.id} type="button" className="topics-chip" aria-pressed={platform === item.id} onClick={() => setPlatform(item.id)}>{item.name}</button>)}
@@ -435,6 +725,7 @@ export default function TopicsPage() {
             </div>
             <h3>{topic.title}</h3>
             <p className="topics-hook"><Lightbulb size={13} aria-hidden="true" />{topic.hook}</p>
+            {topic.format && <p className="topics-format"><span>建议形式</span>{topic.format}</p>}
             {topic.evidence && (
               <p className="topics-evidence">
                 <TrendingUp size={13} aria-hidden="true" />对标依据：{topic.evidence}
@@ -469,7 +760,7 @@ export default function TopicsPage() {
         : <ul className="topics-basket__list">{saved.map(item => <li key={`${item.id}-${item.savedAt}`}>
           <div>
             <p className="topics-basket__title">{item.title}</p>
-            <p className="topics-basket__meta">{platformName(item.platform)}<i aria-hidden="true">·</i>{angleName(item.angle)}<i aria-hidden="true">·</i>{new Date(item.savedAt).toLocaleDateString('zh-CN')}</p>
+            <p className="topics-basket__meta">{platformName(item.platform)}<i aria-hidden="true">·</i>{angleName(item.angle)}{item.format && <><i aria-hidden="true">·</i>{item.format}</>}<i aria-hidden="true">·</i>{new Date(item.savedAt).toLocaleDateString('zh-CN')}</p>
           </div>
           <div className="topics-basket__actions">
             <button type="button" className="topics-icon topics-icon--go" aria-label={`写稿：${item.title}`} title="带去文案发布" onClick={() => toPublish(item)}><PenLine size={14} aria-hidden="true" /></button>

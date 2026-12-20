@@ -7,6 +7,7 @@ import { buildBoard } from './metrics-board.ts';
 import { collectMetrics, recentCollectRuns } from './metrics/collect.ts';
 import { runXhsLogin } from './metrics/collectors/xhs.ts';
 import { distillYouTubeChannels } from './metrics/collectors/youtube-distill.ts';
+import { fetchYouTubeComments } from './metrics/collectors/youtube-comments.ts';
 import { writeFollower } from './metrics/followers.ts';
 import { generateTopicsWithAi, topicModelCandidates, topicModelStatus } from './topics-ai.ts';
 import { SNAPSHOT_COLUMNS } from './metrics/schema.ts';
@@ -186,6 +187,13 @@ export async function handleMetricsApi(req: IncomingMessage, res: ServerResponse
       return sendJson(res, 200, {
         ok: true,
         result: await distillYouTubeChannels({ channels: body.channels, limit: body.limit, apiKey: body.apiKey }),
+      });
+    }
+    if (parts[0] === 'youtube' && parts[1] === 'comments' && parts.length === 2 && req.method === 'POST') {
+      const body = await bodyJson(req);
+      return sendJson(res, 200, {
+        ok: true,
+        result: await fetchYouTubeComments({ videos: body.videos, limit: body.limit, apiKey: body.apiKey }),
       });
     }
     if (parts[0] === 'xiaohongshu' && parts[1] === 'login' && parts.length === 2 && req.method === 'POST') {

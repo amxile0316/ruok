@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {generateTopics, insightFromDistill, pickEvidence} from './topic-generator.ts'
+import {generateTopics, insightFromDistill, pickEvidence, suggestedTopicFormat, type TopicInsight} from './topic-generator.ts'
 import {DISTILL_INPUT_STORAGE, DISTILL_STORAGE, clearDistillResult, loadDistillHistory, loadDistillInput, loadDistillResult, saveDistillInput, saveDistillResult} from '../analytics/distill-store.ts'
 import type {YouTubeDistillResult} from '../analytics/metrics-client.ts'
 
@@ -116,6 +116,40 @@ test('带入对标依据后：每条选题都有可追溯依据，轮流引用�
   assert.match(String(topics[0].evidence), /对标高频词：ai×15、video×7、film×6/)
   // 同参数同依据结果稳定
   assert.deepEqual(generateTopics('AI 视频', 'bilibili', 'tutorial', 2, insight), topics)
+})
+
+test('评论需求证据：没有爆款或只有原话分组时也能给出可追溯依据，每条选题带建议形式', () => {
+  const groupsOnly: TopicInsight = {
+    source: '导入 · 评论笔记',
+    channels: [],
+    viral: [],
+    keywords: [{word: '配音', count: 3}],
+    bestBucket: null,
+    voiceGroups: [
+      {tag: '配音不自然', quotes: ['AI 配音听起来很假'], count: 4},
+      {tag: '不会写提示词', quotes: ['提示词模板能分享吗'], count: 2},
+    ],
+  }
+  const topics = generateTopics('AI 视频', 'xiaohongshu', 'checklist', 1, groupsOnly)
+  assert.equal(topics.length, 6)
+  assert.ok(topics.every(topic => topic.format === '清单图文（可配 45 秒口播）'))
+  assert.match(String(topics[0].evidence), /评论需求「配音不自然」：「AI 配音听起来很假」/)
+  assert.match(String(topics[1].evidence), /评论需求「不会写提示词」：「提示词模板能分享吗」/)
+  assert.ok(topics.every(topic => topic.evidenceUrl === undefined))
+
+  // 有高赞评论时优先引用评论原话与点赞数
+  const withComments: TopicInsight = {
+    ...groupsOnly,
+    comments: [
+      {text: '求完整工作流', likes: 320, videoTitle: 'AI 视频爆款', videoUrl: 'https://www.youtube.com/watch?v=v3'},
+      {text: '用了哪个模型？', likes: null},
+    ],
+  }
+  const commentTopics = generateTopics('AI 视频', 'bilibili', 'tutorial', 2, withComments)
+  assert.match(String(commentTopics[0].evidence), /高赞评论（320 赞）：「求完整工作流」/)
+  assert.match(String(commentTopics[1].evidence), /高赞评论：「用了哪个模型？」/)
+  assert.equal(commentTopics[0].format, suggestedTopicFormat('bilibili', 'tutorial'))
+  assert.ok(commentTopics.every(topic => topic.format))
 })
 
 test('蒸馏结果本机存储：保存后可读回，损坏数据与空存储返回 null，可清除', () => {

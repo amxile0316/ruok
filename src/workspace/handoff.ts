@@ -114,15 +114,17 @@ export function topicsHandoffFromWork(work: {readonly title: string; readonly pl
   return {keyword, platform}
 }
 
-/** A topic becomes publish-ready source: title, hook, the numbered outline and (when present) its data evidence. */
-export function topicSource(topic: {readonly title: string; readonly hook: string; readonly outline?: readonly string[]; readonly evidence?: string; readonly evidenceUrl?: string}) {
+/** A topic becomes publish-ready source: title, hook, suggested format, the numbered outline and (when present) its data evidence. */
+export function topicSource(topic: {readonly title: string; readonly hook: string; readonly format?: string; readonly outline?: readonly string[]; readonly evidence?: string; readonly evidenceUrl?: string}) {
   const outline = (topic.outline ?? []).map((line, index) => `${index + 1}. ${line}`)
+  const format = text(topic.format)
   const evidence = text(topic.evidence)
   const evidenceUrl = text(topic.evidenceUrl)
   return [
     topic.title,
     '',
     topic.hook,
+    ...(format ? ['', `建议形式：${format}`] : []),
     ...(outline.length ? ['', ...outline] : []),
     ...(evidence ? ['', `对标依据：${evidence}`] : []),
     ...(evidenceUrl ? [`对标原视频：${evidenceUrl}`] : []),

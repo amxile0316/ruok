@@ -52,9 +52,15 @@ test('热点源清单只暴露 id、名称与说明，未知源和错误路径�
     assert.equal(sources.status,200);
     const payload=await sources.json() as {ok:boolean;sources:{id:string;name:string;note:string;url?:string}[]};
     assert.ok(payload.ok);
-    assert.equal(payload.sources.length,TREND_SOURCES.length);
-    assert.equal(payload.sources[0].id,'sspai');
+    assert.equal(TREND_SOURCES.length,10);
+    assert.deepEqual(payload.sources.length,TREND_SOURCES.length);
+    assert.equal(payload.sources[0].id,'ylzbl');
+    assert.equal(payload.sources[0].name,'娱乐资本论');
     assert.equal(payload.sources[0].url,undefined);
+    assert.ok(payload.sources.every(item=>!item.url&&item.note));
+    assert.deepEqual(TREND_SOURCES.map(item=>item.id),['ylzbl','zhidx','qbitai','aiera','leiphone','awn-genai','cartoonbrew','nofilmschool','variety-ai','comfyui']);
+    assert.equal(new Set(TREND_SOURCES.map(item=>item.id)).size,10);
+    assert.ok(TREND_SOURCES.every(item=>item.url.startsWith('https://')));
 
     const unknown=await fetch(`${base}/fetch`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sourceId:'myspace'})});
     assert.equal(unknown.status,400);
@@ -70,18 +76,18 @@ test('热点取数：成功返回条目与采集时间，10 分钟内走缓存�
   let calls=0;
   const okFeed={fetchImpl:async()=>{calls+=1;return reply(RSS)},now:()=>clock};
   await withServer(okFeed,async base=>{
-    const first=await fetch(`${base}/fetch`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sourceId:'sspai'})});
+    const first=await fetch(`${base}/fetch`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sourceId:'ylzbl'})});
     assert.equal(first.status,200);
     const payload=await first.json() as {ok:boolean;cached:boolean;fetchedAt:string;source:{name:string};items:{title:string}[]};
     assert.ok(payload.ok);
     assert.equal(payload.cached,false);
-    assert.equal(payload.source.name,'少数派');
+    assert.equal(payload.source.name,'娱乐资本论');
     assert.equal(payload.fetchedAt,new Date(clock).toISOString());
     assert.equal(payload.items.length,2);
     assert.equal(calls,1);
 
     clock+=60_000;
-    const second=await fetch(`${base}/fetch`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sourceId:'sspai'})});
+    const second=await fetch(`${base}/fetch`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sourceId:'ylzbl'})});
     const cached=await second.json() as {cached:boolean;items:{title:string}[]};
     assert.equal(cached.cached,true);
     assert.equal(cached.items.length,2);
@@ -90,14 +96,14 @@ test('热点取数：成功返回条目与采集时间，10 分钟内走缓存�
 
   const broken={fetchImpl:async()=>reply('维护中',503),now:()=>clock+60*60*1000};
   await withServer(broken,async base=>{
-    const failed=await fetch(`${base}/fetch`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sourceId:'sspai'})});
+    const failed=await fetch(`${base}/fetch`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sourceId:'ylzbl'})});
     assert.equal(failed.status,502);
-    assert.match((await failed.json() as {error:string}).error,/少数派 暂时取不到/);
+    assert.match((await failed.json() as {error:string}).error,/娱乐资本论 暂时取不到/);
   });
 
   const empty={fetchImpl:async()=>reply('<rss><channel></channel></rss>'),now:()=>clock+2*60*60*1000};
   await withServer(empty,async base=>{
-    const noItems=await fetch(`${base}/fetch`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sourceId:'v2ex'})});
+    const noItems=await fetch(`${base}/fetch`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sourceId:'comfyui'})});
     assert.equal(noItems.status,502);
     assert.match((await noItems.json() as {error:string}).error,/没有解析到可用条目/);
   });
