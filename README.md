@@ -4,6 +4,13 @@ RUOK 是本地视频工具：通用剪辑、录屏运镜与智能体出片。编
 
 代码基线是 OpenTake Standard 1.1.3（AGPL-3.0-only）。本仓库是冻结基线后的独立演进，不再合并上游代码，也不连接上游更新服务或 Pro 服务。上游来源、逐项改动与许可说明见 [RUOK-PROVENANCE.md](RUOK-PROVENANCE.md)。
 
+## 2.6.4 更新
+
+- 文案发布新增可选「AiToEarn 直连」：在发布中心填写本地自部署或云端 MCP 地址与 API Key，测试连接后可直接创建发布流、立即发布或定时发布，并刷新发布状态。
+- 发布成功后自动回写平台作品 ID、作品链接与发布来源，创建作品记录并进入运营分析；可采集平台的作品链接会加入每日采集目标。
+- 本地 v2.5 的 MCP 尚未提供账号列表和文件上传工具，RUOK 使用同一 API Key 走 AiToEarn REST 补齐；API Key 通过 Windows DPAPI 加密保存，不写明文、不回传界面。
+- 未配置 AiToEarn 时，原有本地草稿、审核、人工确认发布流程保持不变。真实平台发布前需在 AiToEarn 绑定平台账号并配置对应平台凭据。
+
 ## 下载安装（普通用户）
 
 到 [Releases](https://github.com/amxile0316/ruok/releases/latest) 下载 `RUOK-Setup-<version>-x64.exe` 双击安装。安装包未签名，若出现「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。升级与卸载都会保留工程和配置。
