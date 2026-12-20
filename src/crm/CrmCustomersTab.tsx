@@ -21,6 +21,7 @@ import { collectGroups, collectTags, filterCustomers, type CrmFilter } from './i
 import type { CrmModelStatus } from './crm-client.ts'
 import { fmtTime } from './crm-format.ts'
 import type { CrmFlash, CrmMutate } from './crm-format.ts'
+import BrandIcon from '@/workspace/BrandIcon'
 
 type Props = {
   state: CrmState
@@ -119,9 +120,12 @@ export default function CrmCustomersTab({
               </label>
               <label className="crm-field">
                 <span>平台</span>
-                <select value={addForm.platform} onChange={event => setAddForm({ ...addForm, platform: event.target.value as CrmPlatform })}>
-                  {CRM_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                </select>
+                <div className="crm-select-wrap">
+                  <BrandIcon id={addForm.platform} size={15} className="crm-select-wrap__icon" />
+                  <select value={addForm.platform} onChange={event => setAddForm({ ...addForm, platform: event.target.value as CrmPlatform })}>
+                    {CRM_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </div>
               </label>
               <label className="crm-field">
                 <span>来源类型</span>
@@ -154,31 +158,38 @@ export default function CrmCustomersTab({
         )}
 
         <div className="crm-toolbar">
-          <input
-            value={filter.search ?? ''}
-            onChange={event => setFilter({ ...filter, search: event.target.value })}
-            placeholder="搜昵称、备注、评论内容…"
-            aria-label="搜索客户"
-          />
-          <select value={filter.platform ?? ''} onChange={event => setFilter({ ...filter, platform: event.target.value as CrmPlatform | '' })} aria-label="按平台筛选">
-            <option value="">全部平台</option>
-            {CRM_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-          <select value={filter.stage ?? ''} onChange={event => setFilter({ ...filter, stage: event.target.value as CrmStage | '' })} aria-label="按阶段筛选">
-            <option value="">全部阶段</option>
-            {CRM_STAGES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-          <select value={filter.tag ?? ''} onChange={event => setFilter({ ...filter, tag: event.target.value })} aria-label="按标签筛选">
-            <option value="">全部标签</option>
-            {tags.map(tag => <option key={tag} value={tag}>{tag}</option>)}
-          </select>
-          <select value={filter.group ?? ''} onChange={event => setFilter({ ...filter, group: event.target.value })} aria-label="按分组筛选">
-            <option value="">全部分组</option>
-            {groups.map(group => <option key={group} value={group}>{group}</option>)}
-          </select>
-          {hasFilter && (
-            <button type="button" className="crm-btn crm-btn--small" onClick={() => setFilter({})}><RefreshCw size={12} />重置</button>
-          )}
+          <div className="crm-toolbar__row">
+            <input
+              value={filter.search ?? ''}
+              onChange={event => setFilter({ ...filter, search: event.target.value })}
+              placeholder="搜昵称、备注、评论内容…"
+              aria-label="搜索客户"
+            />
+            {hasFilter && (
+              <button type="button" className="crm-btn crm-btn--small" onClick={() => setFilter({})}><RefreshCw size={12} />重置</button>
+            )}
+          </div>
+          <div className="crm-toolbar__filters">
+            <div className="crm-select-wrap">
+              {filter.platform ? <BrandIcon id={filter.platform} size={15} className="crm-select-wrap__icon" /> : null}
+              <select value={filter.platform ?? ''} onChange={event => setFilter({ ...filter, platform: event.target.value as CrmPlatform | '' })} aria-label="按平台筛选">
+                <option value="">全部平台</option>
+                {CRM_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </div>
+            <select value={filter.stage ?? ''} onChange={event => setFilter({ ...filter, stage: event.target.value as CrmStage | '' })} aria-label="按阶段筛选">
+              <option value="">全部阶段</option>
+              {CRM_STAGES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+            <select value={filter.tag ?? ''} onChange={event => setFilter({ ...filter, tag: event.target.value })} aria-label="按标签筛选">
+              <option value="">全部标签</option>
+              {tags.map(tag => <option key={tag} value={tag}>{tag}</option>)}
+            </select>
+            <select value={filter.group ?? ''} onChange={event => setFilter({ ...filter, group: event.target.value })} aria-label="按分组筛选">
+              <option value="">全部分组</option>
+              {groups.map(group => <option key={group} value={group}>{group}</option>)}
+            </select>
+          </div>
         </div>
 
         <div className="crm-list">
@@ -192,7 +203,7 @@ export default function CrmCustomersTab({
             >
               <span className="crm-item__top">
                 <strong>{customerDisplayName(customer)}</strong>
-                <span className="crm-chip crm-chip--static">{platformName(customer.platform)}</span>
+                <span className="crm-chip crm-chip--static"><BrandIcon id={customer.platform} size={13} />{platformName(customer.platform)}</span>
                 <span className="crm-chip crm-chip--stage" data-stage={customer.stage}>{stageName(customer.stage)}</span>
               </span>
               <span className="crm-item__meta">

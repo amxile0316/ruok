@@ -9,6 +9,7 @@ import {
 } from './model.ts'
 import { importLeadsFromText, type ImportReport } from './import.ts'
 import type { CrmFlash, CrmMutate } from './crm-format.ts'
+import BrandIcon from '@/workspace/BrandIcon'
 
 type Props = {
   state: CrmState
@@ -88,9 +89,12 @@ export default function CrmImportTab({ state, mutate, flash }: Props) {
         <div className="crm-detail__grid">
           <label className="crm-field">
             <span>未写平台时默认归到</span>
-            <select value={platform} onChange={event => setPlatform(event.target.value as CrmPlatform)}>
-              {CRM_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
+            <div className="crm-select-wrap">
+              <BrandIcon id={platform} size={15} className="crm-select-wrap__icon" />
+              <select value={platform} onChange={event => setPlatform(event.target.value as CrmPlatform)}>
+                {CRM_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </div>
           </label>
           <label className="crm-field">
             <span>未写来源类型时默认为</span>

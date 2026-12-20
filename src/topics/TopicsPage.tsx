@@ -8,6 +8,7 @@ import { Check, Copy, Lightbulb, MessageSquare, PenLine, RefreshCw, Sparkles, Tr
 import { TOPIC_ANGLES, TOPIC_PLATFORMS, generateTopics, insightFromDistill, type Topic, type TopicAngle, type TopicInsight, type TopicPlatform } from './topic-generator'
 import { fetchTopicModelStatus, generateTopicsWithModel, type TopicModelStatus } from './topic-ai-client'
 import { copyText } from '@/workspace/clipboard'
+import BrandIcon from '@/workspace/BrandIcon'
 import { takeTopicsHandoff, topicSource, writePublishHandoff, type TopicsHandoff } from '@/workspace/handoff'
 import { loadDistillHistory, type StoredDistill } from '@/analytics/distill-store'
 import './topics.css'
@@ -661,7 +662,7 @@ export default function TopicsPage() {
 
         <h2>平台</h2>
         <div className="topics-chips" role="group" aria-label="发布平台">
-          {TOPIC_PLATFORMS.map(item => <button key={item.id} type="button" className="topics-chip" aria-pressed={platform === item.id} onClick={() => setPlatform(item.id)}>{item.name}</button>)}
+          {TOPIC_PLATFORMS.map(item => <button key={item.id} type="button" className="topics-chip" aria-pressed={platform === item.id} onClick={() => setPlatform(item.id)}><BrandIcon id={item.id} size={15} />{item.name}</button>)}
         </div>
         <p className="topics-note">{TOPIC_PLATFORMS.find(item => item.id === platform)?.note}</p>
 
@@ -715,7 +716,7 @@ export default function TopicsPage() {
       <section className="topics-result" aria-labelledby="topics-result-title">
         <div className="topics-result__head">
           <h2 id="topics-result-title">这一批<span className="topics-result__count">{batch.length} 条</span></h2>
-          <span className="topics-tag">{platformName(platform)} · {angleName(angle)}</span>
+          <span className="topics-tag"><BrandIcon id={platform} size={13} />{platformName(platform)} · {angleName(angle)}</span>
         </div>
         {batch.length === 0
           ? <p className="topics-empty">填一个关键词，再点「生成一批选题」。</p>
@@ -764,7 +765,7 @@ export default function TopicsPage() {
         : <ul className="topics-basket__list">{saved.map(item => <li key={`${item.id}-${item.savedAt}`}>
           <div>
             <p className="topics-basket__title">{item.title}</p>
-            <p className="topics-basket__meta">{platformName(item.platform)}<i aria-hidden="true">·</i>{angleName(item.angle)}{item.format && <><i aria-hidden="true">·</i>{item.format}</>}<i aria-hidden="true">·</i>{new Date(item.savedAt).toLocaleDateString('zh-CN')}</p>
+            <p className="topics-basket__meta"><BrandIcon id={item.platform} size={13} />{platformName(item.platform)}<i aria-hidden="true">·</i>{angleName(item.angle)}{item.format && <><i aria-hidden="true">·</i>{item.format}</>}<i aria-hidden="true">·</i>{new Date(item.savedAt).toLocaleDateString('zh-CN')}</p>
           </div>
           <div className="topics-basket__actions">
             <button type="button" className="topics-icon topics-icon--go" aria-label={`写稿：${item.title}`} title="带去文案发布" onClick={() => toPublish(item)}><PenLine size={14} aria-hidden="true" /></button>

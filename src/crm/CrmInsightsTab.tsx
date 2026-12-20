@@ -1,6 +1,7 @@
 import { computeOverview, platformBreakdown, stageDistribution, workAttribution } from './insights.ts'
 import { fmtPercent } from './crm-format.ts'
 import type { CrmState } from './model.ts'
+import BrandIcon from '@/workspace/BrandIcon'
 
 type Props = { state: CrmState }
 
@@ -52,7 +53,7 @@ export default function CrmInsightsTab({ state }: Props) {
               const share = overview.total ? item.total / overview.total : 0
               return (
                 <div key={item.id} className="crm-bar">
-                  <span className="crm-bar__label">{item.name}</span>
+                  <span className="crm-bar__label"><BrandIcon id={item.id} size={15} />{item.name}</span>
                   <span className="crm-bar__track"><span className="crm-bar__fill" style={{ width: `${Math.round(share * 100)}%` }} /></span>
                   <span className="crm-bar__value">{item.total} 位 · 高意向 {item.intent} · 已转化 {item.converted}</span>
                 </div>

@@ -21,6 +21,7 @@ import { analyzeCustomerWithAi, suggestReplyWithAi, toCrmAiCustomer, type CrmMod
 import { collectGroups } from './insights.ts'
 import { fmtDay, fmtTime, fromDateInput } from './crm-format.ts'
 import type { CrmFlash, CrmMutate } from './crm-format.ts'
+import BrandIcon from '@/workspace/BrandIcon'
 
 type Props = {
   customer: CrmCustomer
@@ -244,9 +245,12 @@ export default function CrmCustomerDetail({
       <div className="crm-detail__grid">
         <label className="crm-field">
           <span>平台</span>
-          <select value={customer.platform} onChange={event => patchCustomer(current => ({ ...current, platform: event.target.value as CrmCustomer['platform'] }))}>
-            {CRM_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
+          <div className="crm-select-wrap">
+            <BrandIcon id={customer.platform} size={15} className="crm-select-wrap__icon" />
+            <select value={customer.platform} onChange={event => patchCustomer(current => ({ ...current, platform: event.target.value as CrmCustomer['platform'] }))}>
+              {CRM_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </div>
         </label>
         <label className="crm-field">
           <span>跟进阶段</span>

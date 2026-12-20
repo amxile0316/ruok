@@ -26,7 +26,7 @@ FFmpeg: LGPLv3 shared build (with OpenSSL 3); no FFmpeg executable is distribute
 
 Headless browser: Playwright Core Apache-2.0; Chromium/BSD and third-party licenses, https://chromium.googlesource.com/chromium/src/+/main/LICENSE. No browser binary is distributed. Any separately installed browser retains its own LICENSE and credits.
 
-Semantic icons: Lucide ISC and Simple Icons CC0; attribution and upstream brands retain their trademarks. Three.js MIT, d3 ISC, React MIT, React Router MIT, Lucide ISC, Radix MIT, Vite MIT, Tailwind MIT, TypeScript Apache-2.0. Exact installed dependency versions and all top-level license/NOTICE files follow and are preserved under licenses/npm.
+Semantic icons: Lucide ISC and Simple Icons CC0; attribution and upstream brands retain their trademarks. Brand marks in src/workspace/brand-mark-data.ts: theSVG (https://github.com/glincker/thesvg), MIT; brand names and logos remain trademarks of their owners and are used only for platform identification without modification. Three.js MIT, d3 ISC, React MIT, React Router MIT, Lucide ISC, Radix MIT, Vite MIT, Tailwind MIT, TypeScript Apache-2.0. Exact installed dependency versions and all top-level license/NOTICE files follow and are preserved under licenses/npm.
 
 Electron: MIT, copyright Electron contributors, https://github.com/electron/electron. Electron includes Chromium, Node.js and third-party components; the local App retains Electron's LICENSE and LICENSES.chromium.html. electron-builder: MIT, copyright electron-builder contributors, https://github.com/electron-userland/electron-builder. Full installed package licenses are included in licenses/npm.
 
