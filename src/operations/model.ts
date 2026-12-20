@@ -47,6 +47,30 @@ export type DraftAsset = {
 export type DraftAssetKind = 'video' | 'cover'
 const ASSET_RATIOS = ['3:4', '9:16', '16:9'] as const
 
+/** AiToEarn 发布任务快照：只记公开 ID/状态，不保存平台凭据。 */
+export type AiToEarnSubmissionTask = {
+  id: string
+  platform?: string
+  accountId?: string
+  status?: number
+  workLink?: string
+  platformWorkId?: string
+  errorMsg?: string
+}
+
+/** 通过 AiToEarn 提交后回写的结果；草稿仍可人工确认或刷新状态。 */
+export type AiToEarnSubmission = {
+  flowId: string
+  status: number | null
+  statusLabel: string
+  tasks?: AiToEarnSubmissionTask[]
+  workLink?: string
+  platformWorkId?: string
+  error?: string
+  submittedAt: string
+  updatedAt: string
+}
+
 export type ContentDraft = {
   id: string
   source: string
@@ -66,6 +90,8 @@ export type ContentDraft = {
   publishedAt?: string
   externalUrl?: string
   workId?: string
+  /** 可选连接器 AiToEarn 的提交记录。 */
+  aitoearn?: AiToEarnSubmission
   createdAt: string
   updatedAt: string
 }
@@ -87,6 +113,10 @@ export type PublicationConfirmation = {
   confirmed: boolean
   publishedAt: string
   externalUrl?: string
+  /** AiToEarn 等外部发布器回写的平台作品 ID。 */
+  platformWorkId?: string
+  /** 发布来源：默认人工确认；AiToEarn 回写时标为 aitoearn。 */
+  source?: 'manual-confirmed' | 'aitoearn'
 }
 
 type EntityOptions = {id?: string; now?: string}
@@ -303,12 +333,34 @@ export function removeDraftAsset(state: OperationsState, draftId: string, kind: 
   return replaceDraft(state, next)
 }
 
-/** 人工确认后原子地发布草稿并创建零指标 Work；重复确认只返回原 Work。 */
+/** 记录或更新 AiToEarn 提交快照；已发布草稿保持不可编辑。 */
+export function recordAiToEarnSubmission(state: OperationsState, draftId: string, submission: Omit<AiToEarnSubmission, 'updatedAt'> & {updatedAt?: string}, options: ChangeOptions = {}) {
+  const draft = findDraft(state, draftId)
+  if (draft.status === 'published') return state
+  const flowId = typeof submission.flowId === 'string' ? submission.flowId.trim() : ''
+  if (!flowId) throw new Error('缺少 AiToEarn 发布流 ID')
+  const timestamp = now(options)
+  const clean: AiToEarnSubmission = {
+    flowId,
+    status: submission.status,
+    statusLabel: submission.statusLabel,
+    ...(submission.tasks?.length ? {tasks: submission.tasks.map(task => ({...task}))} : {}),
+    ...(submission.workLink ? {workLink: submission.workLink} : {}),
+    ...(submission.platformWorkId ? {platformWorkId: submission.platformWorkId} : {}),
+    ...(submission.error ? {error: submission.error} : {}),
+    submittedAt: submission.submittedAt,
+    updatedAt: submission.updatedAt ?? timestamp,
+  }
+  return replaceDraft(state, {...draft, aitoearn: clean, updatedAt: timestamp})
+}
+
+/** 人工确认或外部发布器回写后原子地发布草稿并创建零指标 Work；重复确认只返回原 Work。 */
 export function confirmPublication(state: OperationsState, draftId: string, confirmation: PublicationConfirmation, options: PublicationOptions = {}) {
   const draft = findDraft(state, draftId)
   if (confirmation.confirmed !== true) throw new Error('必须显式 confirmed=true 才能确认发布')
   const publishedAt = validDate(confirmation.publishedAt, '实际发布时间')
   const externalUrl = validExternalUrl(confirmation.externalUrl)
+  const platformWorkId = typeof confirmation.platformWorkId === 'string' ? confirmation.platformWorkId.trim() : ''
 
   if (draft.status === 'published') {
     const work = state.works.find(item => item.id === draft.workId && item.draftId === draft.id)
@@ -332,7 +384,8 @@ export function confirmPublication(state: OperationsState, draftId: string, conf
     draftId: draft.id,
     ...(draft.accountId !== undefined ? {accountId: draft.accountId} : {}),
     ...(externalUrl !== undefined ? {externalUrl} : {}),
-    publicationSource: 'manual-confirmed',
+    ...(platformWorkId ? {platformWorkId} : {}),
+    publicationSource: confirmation.source === 'aitoearn' ? 'aitoearn' : 'manual-confirmed',
     title: draft.title,
     platform: PUBLISH_PLATFORMS.find(item => item.id === draft.platform)?.name ?? draft.platform,
     publishedAt,

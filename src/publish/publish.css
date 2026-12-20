@@ -327,3 +327,19 @@ html[data-ui-theme=umbra] .publish-page {
 .publish-limits { margin: 10px 0 0; color: var(--ruok-muted); font-size: 12px; line-height: 1.6; font-variant-numeric: tabular-nums; }
 .publish-limits--over { margin: 6px 0 0; padding-left: 18px; color: var(--ruok-bronze-200); }
 .publish-limits--over li + li { margin-top: 3px; }
+.publish-aitoearn { margin-bottom: 16px; }
+.publish-aitoearn__form {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px; margin-bottom: 12px;
+}
+.publish-aitoearn__status { display: grid; gap: 8px; margin-top: 10px; }
+.publish-aitoearn__caps { display: flex; flex-wrap: wrap; gap: 6px; }
+.publish-aitoearn__cap {
+  border: 1px solid var(--ruok-line-2); border-radius: 999px; padding: 2px 9px;
+  font-size: 12px; opacity: .65;
+}
+.publish-aitoearn__cap--on { border-color: var(--ruok-verdigris-500); opacity: 1; }
+.publish-aitoearn-publish { display: grid; gap: 10px; }
+.publish-aitoearn__publish { display: grid; gap: 10px; }
+.publish-aitoearn__advanced { margin-top: 8px; }
+.publish-aitoearn__advanced summary { cursor: pointer; font-size: 13px; opacity: .85; margin-bottom: 8px; }

@@ -257,3 +257,13 @@ RUOK 是 OpenTake Standard 的修改版本，按 AGPL-3.0-only 分发。原始�
 - **智能选题模型来源选择**：`server/topics-ai.ts` 新增 `topicModelCandidates()` 与 `topicModelStatus(preferredId)`，生成接口接受 `connectionId`；`GET /api/metrics/topics/model` 返回 `candidates`；`topic-ai-client.ts`、`TopicsPage.tsx` 在多家可用时显示「模型来源」下拉并记住本机选择（localStorage `ruok.topics.ai-connection.v1`），只有一家时自动沿用；补 `topics-ai.test.ts`。
 - **YouTube 蒸馏输入记忆**：`distill-store.ts` 增加上次频道与采样数读写（存储键 `ruok.metrics.youtube-distill-last.v1`，采样数夹在 5–50，空频道不覆盖已有记录）；`AnalyticsPage.tsx` 打开时自动带出、蒸馏成功后保存；补 `topic-generator.test.ts`。
 - **验证**：`npm run typecheck` 通过；`npm run test:release`（34 项）通过；相关单测（agent-qwen、agent-auth-probe、task24-light-agent、task24b、topics-ai、topic-generator）通过；`node scripts/build-desktop-ui.mjs` 构建通过。
+
+## 10. 2026-12-20 AiToEarn 直连 MCP MVP（可选连接器）
+
+- **接入思路（路径 A）**：不合并 AiToEarn 源码，由 RUOK 服务端按需直连 AiToEarn Streamable HTTP MCP；未配置时发布中心本地流程完全不变。支持本地自部署 `http://127.0.0.1:8080/api/unified/mcp`、AiToEarn 中国站/国际站与自定义端点（非本机地址强制 HTTPS）。
+- **配置与密钥**：新增 `server/aitoearn-settings.ts`，配置存 `aitoearn-settings.json`（仅预设、端点），API Key 复用 Windows DPAPI 存储（`aitoearn-secrets/api-key.dpapi`），不写配置文件、不回传界面、错误信息自动脱敏；接口为 `GET/PUT /api/aitoearn/settings`。
+- **MCP 客户端与能力发现**：新增 `server/aitoearn-mcp.ts`（`initialize` → `notifications/initialized` → `tools/list` / `tools/call`，兼容 JSON/SSE、`mcp-session-id`、camelCase 与 snake_case 工具名，中文错误映射），通过 `tools/list` 动态判断平台列表、账号列表、创建发布、立即发布、发布记录、作品与数据能力；解析 AiToEarn 的 YAML 工具返回及本地 v2.5 `resultRecords/queueRecords` 结构。
+- **REST 辅助**：新增 `server/aitoearn-rest.ts`。本地 v2.5 MCP 没有账号列表与文件上传工具，因此用同一 API Key 调用 `GET /v2/channels/accounts` 补齐账号列表，并通过 `POST /assets/uploadSign` → PUT `uploadUrl` → `POST /assets/:id/confirm` 上传本地成片/封面换取 MCP 发布所需 URL。
+- **发布与回写闭环**：新增 `server/aitoearn-api.ts`（`POST /test`、`GET /accounts`、`POST /publish`、`POST /publish/status`）并注册到 `server/standard/api.ts`。发布支持立即/定时与平台选项 JSON，状态变为 `Published` 后由前端自动调用 `confirmPublication` 写入 `platformWorkId`/`externalUrl`/`publicationSource: 'aitoearn'`，并为可采集平台把作品链接加入每日采集目标。`src/operations/model.ts` 新增 `recordAiToEarnSubmission` 与草稿 `aitoearn` 提交快照，`storage.ts` 同步严格 schema。
+- **发布中心 UI**：新增 `src/publish/aitoearn-client.ts`、`src/publish/AiToEarnPanels.tsx`，`OperationsPanels.tsx` 接入连接配置/测试/能力与账号展示、草稿发布表单（需勾选显式确认）、发布流状态刷新与回写；`PublishPage.tsx` 与 `publish.css` 补充说明与样式。
+- **验证**：`npm run typecheck` 通过；`server/aitoearn-api.test.ts`（设置/测试/账号/上传/发布/状态、参数校验、SSE 与 snake_case、YAML 解析）4 项通过；`src/operations/aitoearn.test.ts` 与 operations/analytics 相关测试 22 项通过；standard/metrics/publish API 相关测试 15 项通过；`node scripts/build-desktop-ui.mjs` 构建通过；生产预览页在浏览器实测显示「AiToEarn 直连（可选）」已配置并「连接成功，发现 35 个 MCP 工具」。本机自部署 AiToEarn 已验证可连通并读取 API Key（密钥已写入本机 DPAPI，不落明文）。

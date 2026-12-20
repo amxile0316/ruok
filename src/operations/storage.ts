@@ -57,6 +57,28 @@ const AssetSchema = z.object({
   addedAt: dateText,
 }).strict()
 
+const AiToEarnTaskSchema = z.object({
+  id: z.string().min(1),
+  platform: z.string().optional(),
+  accountId: z.string().optional(),
+  status: z.number().optional(),
+  workLink: externalUrl.optional(),
+  platformWorkId: z.string().optional(),
+  errorMsg: z.string().optional(),
+}).strict()
+
+const AiToEarnSubmissionSchema = z.object({
+  flowId: z.string().min(1),
+  status: z.number().nullable(),
+  statusLabel: z.string(),
+  tasks: z.array(AiToEarnTaskSchema).optional(),
+  workLink: externalUrl.optional(),
+  platformWorkId: z.string().optional(),
+  error: z.string().optional(),
+  submittedAt: dateText,
+  updatedAt: dateText,
+}).strict()
+
 const ContentDraftSchema = z.object({
   id: z.string().min(1),
   source: z.string(),
@@ -75,6 +97,7 @@ const ContentDraftSchema = z.object({
   publishedAt: dateText.optional(),
   externalUrl: externalUrl.optional(),
   workId: z.string().min(1).optional(),
+  aitoearn: AiToEarnSubmissionSchema.optional(),
   createdAt: dateText,
   updatedAt: dateText,
 }).strict() satisfies z.ZodType<ContentDraft>
@@ -97,7 +120,7 @@ const WorkSchema = z.object({
   draftId: z.string().optional(),
   accountId: z.string().optional(),
   externalUrl: externalUrl.optional(),
-  publicationSource: z.enum(['legacy', 'manual-confirmed']).optional(),
+  publicationSource: z.enum(['legacy', 'manual-confirmed', 'aitoearn']).optional(),
   metricsCapturedAt: z.string().optional(),
   metricsSource: z.enum(['manual', 'csv', 'api']).optional(),
   /** 平台侧作品 ID：服务端按 (day, platform, platformWorkId) 幂等去重。 */

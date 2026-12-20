@@ -167,7 +167,7 @@ export default function PublishPage() {
         <div>
           <p className="publish-kicker">文案 · 本地草稿与人工发布</p>
           <h1>文案发布</h1>
-          <p className="publish-lede">在本机生成并保存草稿，完成审核、排期与人工发布确认，也可维护内容日历和账号画像。不接第三方自动发布，RUOK 不会替你登录或向平台发布。</p>
+          <p className="publish-lede">在本机生成并保存草稿，完成审核、排期与人工发布确认，也可维护内容日历和账号画像。默认不接第三方自动发布；如需真实平台发布，可在发布中心顶部可选连接 AiToEarn MCP，由你显式确认后提交并回写结果。</p>
         </div>
         <Link className="publish-ghost" to="/">返回首页</Link>
       </header>

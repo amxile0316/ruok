@@ -23,6 +23,7 @@ import type {OperationsCommitResult, OperationsUpdater} from '@/operations/useOp
 import {AssetRow} from './AssetRow.tsx'
 import {assetExists} from './assets.ts'
 import {PLATFORM_GUIDANCE, guidanceWarnings, textLength} from './platforms.ts'
+import {AiToEarnConnectionPanel, AiToEarnPublishPanel, useAiToEarn} from './AiToEarnPanels.tsx'
 
 type Commit = (updater: OperationsUpdater) => OperationsCommitResult
 type CommonProps = {commit: Commit; notify: (message: string) => void}
@@ -85,6 +86,7 @@ export function DraftCenter({drafts, works, selectedId, onSelect, commit, notify
   onSelect: (id: string) => void
 }) {
   const navigate = useNavigate()
+  const ai = useAiToEarn()
   const sorted = useMemo(() => [...drafts].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)), [drafts])
   const current = sorted.find(draft => draft.id === selectedId) ?? sorted[0]
   const [editor, setEditor] = useState<Editor>(() => editorFrom(current))
@@ -123,7 +125,12 @@ export function DraftCenter({drafts, works, selectedId, onSelect, commit, notify
   }, [current?.id, current?.video?.path, current?.cover?.path])
 
   if (!current) {
-    return <section className="publish-panel publish-empty-panel"><h2>发布中心</h2><p className="publish-empty">还没有本地草稿。回到「写稿」生成内容，再选择「保存草稿」或「保存并送审」。</p></section>
+    return (
+      <>
+        <AiToEarnConnectionPanel ai={ai} notify={notify} />
+        <section className="publish-panel publish-empty-panel"><h2>发布中心</h2><p className="publish-empty">还没有本地草稿。回到「写稿」生成内容，再选择「保存草稿」或「保存并送审」。</p></section>
+      </>
+    )
   }
 
   const dirty = editor.title !== current.title || editor.body !== current.body || editor.hook !== current.hook || splitTags(editor.tags).join('\n') !== current.tags.join('\n')
@@ -221,7 +228,9 @@ export function DraftCenter({drafts, works, selectedId, onSelect, commit, notify
   }
 
   return (
-    <div className="publish-center">
+    <>
+      <AiToEarnConnectionPanel ai={ai} notify={notify} />
+      <div className="publish-center">
       <section className="publish-panel publish-drafts-panel">
         <div className="publish-panel-head"><h2>草稿</h2><span>{drafts.length} 条</span></div>
         <div className="publish-draft-list" role="listbox" aria-label="本地草稿">
@@ -319,6 +328,7 @@ export function DraftCenter({drafts, works, selectedId, onSelect, commit, notify
                 </div>
               )}
             </section>
+            <AiToEarnPublishPanel draft={current} ai={ai} commit={commit} notify={notify} dirty={dirty} />
           </>
         )}
 
@@ -355,6 +365,10 @@ export function DraftCenter({drafts, works, selectedId, onSelect, commit, notify
             <p><b>{linkedWork?.title ?? current.title}</b></p>
             <p>作品 ID：{current.workId}</p>
             <p>实际发布时间：{current.publishedAt ? formatLocal(current.publishedAt) : '未记录'}</p>
+            {linkedWork?.platformWorkId && <p>平台作品 ID：{linkedWork.platformWorkId}</p>}
+            {current.aitoearn && (
+              <p>AiToEarn 发布流：{current.aitoearn.flowId} · {current.aitoearn.statusLabel}{current.aitoearn.platformWorkId ? ` · 平台作品 ${current.aitoearn.platformWorkId}` : ''}</p>
+            )}
             {current.externalUrl && <a href={current.externalUrl} target="_blank" rel="noreferrer">打开平台作品链接</a>}
             {linkedWork && <div className="publish-exports"><button type="button" className="publish-btn publish-btn--primary" onClick={() => {
               writeAnalyticsHandoff({
@@ -368,11 +382,14 @@ export function DraftCenter({drafts, works, selectedId, onSelect, commit, notify
               })
               navigate('/analytics')
             }}>去运营分析补数据</button></div>}
-            <p className="publish-hint">来源：人工填报，RUOK 未向平台核验。已发布内容不可再编辑或删除，重复确认不会重复创建作品。</p>
+            <p className="publish-hint">
+              来源：{linkedWork?.publicationSource === 'aitoearn' ? 'AiToEarn 自动发布回写（通过 MCP 发布记录核对）' : '人工填报，RUOK 未向平台核验'}。已发布内容不可再编辑或删除，重复确认不会重复创建作品。
+            </p>
           </section>
         )}
       </section>
-    </div>
+      </div>
+    </>
   )
 }
 

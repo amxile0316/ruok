@@ -17,7 +17,7 @@ export type Work = {
   draftId?: string
   accountId?: string
   externalUrl?: string
-  publicationSource?: 'legacy' | 'manual-confirmed'
+  publicationSource?: 'legacy' | 'manual-confirmed' | 'aitoearn'
   metricsCapturedAt?: string
   metricsSource?: MetricsSource
   /** 平台侧作品 ID：服务端按 (day, platform, platformWorkId) 幂等去重。 */
@@ -163,7 +163,7 @@ export function staleWorks(works: Work[], now: number = Date.now(), days: number
  * 与"陈旧"分开提示——它们缺的是第一次采集，不是更新。
  */
 export function pendingMetrics(works: Work[]): Work[] {
-  return works.filter(work => work.publicationSource === 'manual-confirmed' && !work.metricsCapturedAt)
+  return works.filter(work => (work.publicationSource === 'manual-confirmed' || work.publicationSource === 'aitoearn') && !work.metricsCapturedAt)
 }
 
 /** 规则型建议：只用本地数据，说清依据；没有足够数据时如实说。 */
