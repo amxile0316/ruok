@@ -99,8 +99,11 @@ html[data-ui-theme=umbra] .an-kpis > div > b { color: var(--ruok-ink); }
 .an-origin b { color: var(--ruok-ink); font-weight: 600; }
 .an-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
 @media (max-width: 900px) { .an-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.an-field span { display: block; margin-bottom: 6px; font-size: 11.5px; letter-spacing: .08em; color: var(--ruok-muted); }
-.an-field input, .an-field select, .an-field textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--ruok-line-2); border-radius: var(--rk-r-2, 6px); background: var(--an-field); color: var(--ruok-ink); font: 13px inherit; }
+.an-field span { display: block; margin-bottom: 6px; font-size: 11.5px; font-weight: 500; letter-spacing: .08em; color: var(--ruok-muted); }
+.an-field input, .an-field select, .an-field textarea { width: 100%; min-height: 36px; padding: 9px 11px; border: 1px solid var(--ruok-line-2); border-radius: var(--rk-r-2, 6px); background: var(--an-field); color: var(--ruok-ink); font: 13px inherit; transition: border-color var(--rk-dur-2, 180ms) var(--rk-ease, ease), background-color var(--rk-dur-2, 180ms) var(--rk-ease, ease); }
+.an-field input:hover:not(:disabled), .an-field select:hover:not(:disabled), .an-field textarea:hover:not(:disabled) { border-color: color-mix(in srgb, var(--ruok-accent) 48%, var(--ruok-line-2)); }
+.an-field input:focus-visible, .an-field select:focus-visible, .an-field textarea:focus-visible { outline: none; border-color: var(--ruok-accent); box-shadow: var(--rk-focus-ring, 0 0 0 3px var(--ruok-accent-soft)); }
+.an-field input:disabled, .an-field select:disabled, .an-field textarea:disabled { opacity: .55; cursor: not-allowed; }
 .an-field textarea { resize: vertical; min-height: 72px; line-height: 1.5; }
 .an-form__actions { display: flex; gap: 8px; }
 .an-memory { margin-top: 14px; padding: 14px; border: 1px solid var(--ruok-line); border-radius: var(--rk-r-2, 6px); background: var(--an-raise); display: grid; gap: 10px; }

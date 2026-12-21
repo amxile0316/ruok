@@ -261,7 +261,7 @@ export function DraftCenter({drafts, works, selectedId, onSelect, commit, notify
 
         {current.status !== 'published' ? (
           <>
-            <label className="publish-field"><span>标题</span><input value={editor.title} onChange={event => setEditor({...editor, title: event.target.value})} /></label>
+            <label className="publish-field publish-field--title"><span>标题</span><input value={editor.title} onChange={event => setEditor({...editor, title: event.target.value})} /></label>
             <label className="publish-field"><span>正文</span><textarea className="publish-body" value={editor.body} onChange={event => setEditor({...editor, body: event.target.value})} /></label>
             <label className="publish-field"><span>话题（逗号分隔）</span><input value={editor.tags} onChange={event => setEditor({...editor, tags: event.target.value})} /></label>
             <label className="publish-field"><span>开场钩子</span><input value={editor.hook} onChange={event => setEditor({...editor, hook: event.target.value})} /></label>

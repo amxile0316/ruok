@@ -113,6 +113,10 @@ export default function CrmCustomersTab({
 
         {addOpen && (
           <div className="crm-add-form">
+            <div className="crm-add-form__head">
+              <strong>新增客户</strong>
+              <span className="crm-hint">至少填写昵称或一段首次互动内容</span>
+            </div>
             <div className="crm-detail__grid">
               <label className="crm-field">
                 <span>客户昵称</span>

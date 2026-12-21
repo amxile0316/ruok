@@ -226,17 +226,22 @@ export default function CrmCustomerDetail({
   }
 
   const modelAvailable = modelStatus?.available === true
+  const avatarInitial = (customer.name.trim() || '客').slice(0, 1)
 
   return (
     <section className="crm-panel crm-detail" aria-label="客户档案">
       <div className="crm-detail__head">
-        <input
-          className="crm-detail__name"
-          aria-label="客户昵称"
-          value={customer.name}
-          onChange={event => patchCustomer(current => ({ ...current, name: event.target.value }))}
-          placeholder="客户昵称"
-        />
+        <span className="crm-detail__avatar" aria-hidden="true">{avatarInitial}</span>
+        <div className="crm-detail__title">
+          <input
+            className="crm-detail__name"
+            aria-label="客户昵称"
+            value={customer.name}
+            onChange={event => patchCustomer(current => ({ ...current, name: event.target.value }))}
+            placeholder="客户昵称"
+          />
+          <p className="crm-detail__meta">最近互动 {fmtTime(customer.lastInteractionAt)} · 资料只存本机</p>
+        </div>
         <button type="button" className="crm-icon-btn" onClick={removeCustomer} title="删除客户" aria-label="删除客户">
           <Trash2 size={15} />
         </button>

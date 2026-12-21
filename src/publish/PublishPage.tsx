@@ -289,7 +289,7 @@ export default function PublishPage() {
               {!copy && <p className="publish-empty">生成后可以逐项改，再复制、导出，或保存为本地草稿。</p>}
               {copy && (
                 <>
-                  <label className="publish-field">
+                  <label className="publish-field publish-field--title">
                     <span>标题 · {copy.platformName}</span>
                     <input value={copy.title} onChange={event => update({title: event.target.value})} />
                   </label>
