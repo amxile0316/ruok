@@ -23,3 +23,18 @@ html.workspace-glass .system-settings .agent-settings-embedded{background:transp
 .system-settings nav .settings-nav-heading{display:block;padding:12px 12px 3px;font-size:12px;font-weight:600;color:hsl(var(--muted-foreground))}
 .system-settings nav button.settings-nav-sub{padding:8px 12px 8px 24px}
 @media(max-width:720px){.system-settings nav .settings-nav-heading{display:none}.system-settings nav button.settings-nav-sub{padding:7px 11px}}
+/* 设置层级：主题分段控件收拢到内容宽度，标题统一切口线与金色短线，分区留白更清楚。 */
+.system-settings .ui-theme-switch { width: fit-content; max-width: 100%; flex-wrap: wrap; }
+html.workspace-glass .system-settings .ui-theme-switch button { transition: color var(--rk-dur-2) var(--rk-ease), background-color var(--rk-dur-2) var(--rk-ease), box-shadow var(--rk-dur-2) var(--rk-ease); }
+html.workspace-glass .system-settings .ui-theme-switch button:hover:not([aria-pressed=true]) { color: var(--rk-ink); background: color-mix(in srgb, var(--rk-ink) 6%, transparent); }
+.system-settings .ui-theme-switch button:focus-visible { outline: 2px solid var(--ruok-accent, var(--ui-accent, #7db6a0)); outline-offset: 2px; }
+.system-settings nav button { border-radius: 8px; transition: background-color var(--rk-dur-2, 180ms) var(--rk-ease, ease), color var(--rk-dur-2, 180ms) var(--rk-ease, ease); }
+.system-settings main > h2 { display: flex; align-items: center; gap: 10px; }
+.system-settings main > h2::before { content: ""; flex: none; width: 3px; height: 18px; border-radius: 999px; background: var(--ruok-accent, var(--ui-accent, #7db6a0)); }
+.system-settings main section > h3 { position: relative; padding-left: 11px; }
+.system-settings main section > h3::before { content: ""; position: absolute; left: 0; top: 50%; width: 3px; height: 12px; transform: translateY(-50%); border-radius: 999px; background: var(--ruok-accent, var(--ui-accent, #7db6a0)); }
+.system-settings main section { padding-bottom: 22px; margin-bottom: 24px; }
+.system-settings[role=dialog] .standard-update-about > h2 { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  html.workspace-glass .system-settings .ui-theme-switch button, .system-settings nav button { transition: none; }
+}
