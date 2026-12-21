@@ -80,7 +80,7 @@ export default function CrmImportTab({ state, mutate, flash }: Props) {
 
   return (
     <div className="crm-tab-grid">
-      <section className="crm-panel" aria-label="导入线索">
+      <section className="crm-panel crm-form-panel" aria-label="导入线索">
         <h2>导入评论 / 私信 / 线索</h2>
         <p className="crm-hint">
           支持 CSV、TSV、Markdown 表格、JSON 数组和逐行文本。表头可用中文或英文：昵称、平台、来源类型、来源作品、互动内容、联系方式、标签、时间等。

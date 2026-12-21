@@ -69,7 +69,7 @@ export default function CrmTasksTab({ state, mutate, flash, selectedId }: Props)
 
   return (
     <div className="crm-tab-grid">
-      <section className="crm-panel" aria-label="新增跟进任务">
+      <section className="crm-panel crm-form-panel" aria-label="新增跟进任务">
         <h2>新增跟进任务</h2>
         <div className="crm-detail__grid">
           <label className="crm-field">

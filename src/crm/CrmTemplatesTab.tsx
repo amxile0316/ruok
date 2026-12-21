@@ -70,7 +70,7 @@ export default function CrmTemplatesTab({ state, mutate, flash }: Props) {
 
   return (
     <div className="crm-tab-grid">
-      <section className="crm-panel" aria-label="编辑话术">
+      <section className="crm-panel crm-form-panel" aria-label="编辑话术">
         <h2>{editingId ? '编辑话术' : '新增话术'}</h2>
         <label className="crm-field">
           <span>话术名称</span>
@@ -103,7 +103,7 @@ export default function CrmTemplatesTab({ state, mutate, flash }: Props) {
             <div key={template.id} className="crm-suggestion">
               <div className="crm-suggestion__top">
                 <strong>{template.name}</strong>
-                <span className="crm-chip crm-chip--static">{template.scene}</span>
+                <span className="crm-chip crm-chip--tag">{template.scene}</span>
                 <span className="crm-actions crm-actions--end">
                   <button type="button" className="crm-icon-btn" onClick={() => void copy(template.content)} title="复制话术" aria-label="复制话术"><Copy size={14} /></button>
                   <button type="button" className="crm-btn crm-btn--small" onClick={() => edit(template)}>编辑</button>

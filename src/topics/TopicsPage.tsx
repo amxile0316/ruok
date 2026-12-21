@@ -453,64 +453,118 @@ export default function TopicsPage() {
             : !trendError && <p className="topics-hint">取来的只是标题，用哪条做选题由你决定；不会自动写稿或发布。</p>}
         </div>
 
-        <h2>对标依据（YouTube 蒸馏）</h2>
-        <div className="topics-insight">
-          {!distill && <p className="topics-hint">还没有对标数据：先到 <Link className="topics-inline-link" to="/analytics?view=analysis">运营分析 → YouTube 对标频道蒸馏</Link> 跑一次，结果会自动保存在这里，最近 5 次都能在下面切换。</p>}
-          {distill && (
-            <>
-              <div className="topics-insight__row">
-                <span className="topics-tag">{fullInsight?.source ?? 'YouTube 对标蒸馏'} · {new Date(distill.savedAt).toLocaleDateString('zh-CN')}</span>
-                <label className="topics-insight__toggle">
-                  <input type="checkbox" checked={useInsight} onChange={toggleInsight} />带入选题
-                </label>
-              </div>
-              {history.length > 1 && (
-                <label className="topics-field topics-insight__switch">
-                  <span>切换蒸馏记录（本机保留最近 {history.length} 次）</span>
-                  <select value={String(distill.savedAt)} onChange={event => chooseDistill(Number(event.target.value))}>
-                    {history.map(item => (
-                      <option key={item.savedAt} value={item.savedAt}>
-                        {new Date(item.savedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {insightFromDistill(item.result)?.source ?? '蒸馏结果'}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-                    <p className="topics-hint">勾选后每条选题会附「对标依据」（按当前关键词匹配爆款并附原视频链接，不改标题规则）；取消勾选则按纯规则生成。</p>
-              {fullInsight && fullInsight.viral.length > 0 && (
-                <ul className="topics-insight__viral">
-                  {fullInsight.viral.slice(0, 5).map(video => (
-                    <li key={video.videoId || video.title}>
-                      <span>{video.title}</span>
-                      <em>{video.channelTitle} · {fmtInsightViews(video.views)} 播放{video.viralMultiple !== null ? ` · ×${video.viralMultiple}` : ''}</em>
-                      <div className="topics-insight__viral-actions">
-                        {video.url && <a className="topics-inline-link" href={video.url} target="_blank" rel="noopener noreferrer">原视频</a>}
-                        <button type="button" className="topics-btn topics-btn--small" onClick={() => generateFromViral(video)}>用这条出同款选题</button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {fullInsight && fullInsight.keywords.length > 0 && (
-                <div className="topics-insight__chips">
-                  <span className="topics-hint">高频词（点一下填入关键词）</span>
-                  {fullInsight.keywords.slice(0, 8).map(item => (
-                    <button key={item.word} type="button" className="topics-chip" onClick={() => { setKeyword(item.word); flash(`已填入关键词：${item.word}`) }}>{item.word} ×{item.count}</button>
-                  ))}
-                </div>
-              )}
-              {focusVideoId && (
-                <p className="topics-note">当前整批选题引用指定爆款：{fullInsight?.viral.find(video => video.videoId === focusVideoId)?.title ?? focusVideoId}（点「重新生成一批」可恢复轮流引用）</p>
-              )}
-              <div className="topics-insight__actions">
-                <button type="button" className="topics-btn" onClick={refreshDistill}>刷新对标数据</button>
-                <Link className="topics-ghost" to="/analytics?view=analysis">去重新蒸馏</Link>
-              </div>
-            </>
-          )}
+        <h2>平台</h2>
+        <div className="topics-chips" role="group" aria-label="发布平台">
+          {TOPIC_PLATFORMS.map(item => <button key={item.id} type="button" className="topics-chip" aria-pressed={platform === item.id} onClick={() => setPlatform(item.id)}><BrandIcon id={item.id} size={15} />{item.name}</button>)}
         </div>
+        <p className="topics-note">{TOPIC_PLATFORMS.find(item => item.id === platform)?.note}</p>
 
-        <h2>评论证据 / 导入数据包</h2>
+        <h2>角度</h2>
+        <div className="topics-chips" role="group" aria-label="内容角度">
+          {TOPIC_ANGLES.map(item => <button key={item.id} type="button" className="topics-chip" aria-pressed={angle === item.id} onClick={() => setAngle(item.id)}>{item.name}</button>)}
+        </div>
+        <p className="topics-note">{TOPIC_ANGLES.find(item => item.id === angle)?.line}</p>
+
+        <div className="topics-actions">
+          <button type="button" className="topics-go" onClick={() => generate(seed + 1)}><Sparkles size={15} aria-hidden="true" />生成一批选题</button>
+          <button type="button" className="topics-btn" onClick={() => generate(seed + 1)}><RefreshCw size={14} aria-hidden="true" />换一批</button>
+          <button type="button" className="topics-btn topics-btn--ai" disabled={aiBusy} onClick={() => { void generateWithModel() }}>
+            <Sparkles size={14} aria-hidden="true" />{aiBusy ? '模型生成中…' : '用模型生成 10 条'}
+          </button>
+        </div>
+        {(modelStatus?.candidates?.length ?? 0) > 1 && (
+          <label className="topics-field topics-ai-source">
+            <span>模型来源（切换后记住选择）</span>
+            <select
+              value={modelStatus?.candidates?.some(item => item.connectionId === aiConnectionId) ? aiConnectionId : modelStatus?.candidates?.[0]?.connectionId ?? ''}
+              onChange={event => {
+                const next = event.target.value
+                setAiConnectionId(next)
+                saveAiSource(next)
+                setAiNote('')
+              }}
+            >
+              {(modelStatus?.candidates ?? []).map(item => (
+                <option key={item.connectionId} value={item.connectionId}>{item.name} · {item.model}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <p className="topics-model-note" data-ready={modelStatus?.available ? 'true' : undefined}>
+          {modelStatus === null
+            ? '正在检查模型连接…未配置模型时规则生成照常可用。'
+            : modelStatus.available
+              ? (() => {
+                  const picked = modelStatus.candidates?.find(item => item.connectionId === aiConnectionId)
+                  const name = picked?.name ?? modelStatus.name ?? '模型 API'
+                  const model = picked?.model ?? modelStatus.model ?? ''
+                  return `模型生成已就绪：${name}${model ? ` · ${model}` : ''}；生成 10 条带对标依据选题，失败会回落到规则生成。`
+                })()
+              : `模型生成暂不可用：${modelStatus.reason ?? '还没有接通模型'}；不配置也能用上面的规则生成。`}
+        </p>
+        {aiNote && <p className="topics-ai-note" role="status">{aiNote}</p>}
+        <p className="topics-hint topics-hint--foot">同一关键词换一批会给不同的标题骨架；满意的那条存进选题篮，点「去写稿」会带着标题、钩子和大纲进入文案发布。</p>
+
+        <div className="topics-advanced">
+          <p className="topics-advanced__head"><strong>可选依据</strong><span>补充对标蒸馏或评论证据后，可生成带依据的选题；只用关键词也能直接生成。</span></p>
+          <h2>对标依据（YouTube 蒸馏）</h2>
+          <div className="topics-insight">
+            {!distill && <p className="topics-hint">还没有对标数据：先到 <Link className="topics-inline-link" to="/analytics?view=analysis">运营分析 → YouTube 对标频道蒸馏</Link> 跑一次，结果会自动保存在这里，最近 5 次都能在下面切换。</p>}
+            {distill && (
+              <>
+                <div className="topics-insight__row">
+                  <span className="topics-tag">{fullInsight?.source ?? 'YouTube 对标蒸馏'} · {new Date(distill.savedAt).toLocaleDateString('zh-CN')}</span>
+                  <label className="topics-insight__toggle">
+                    <input type="checkbox" checked={useInsight} onChange={toggleInsight} />带入选题
+                  </label>
+                </div>
+                {history.length > 1 && (
+                  <label className="topics-field topics-insight__switch">
+                    <span>切换蒸馏记录（本机保留最近 {history.length} 次）</span>
+                    <select value={String(distill.savedAt)} onChange={event => chooseDistill(Number(event.target.value))}>
+                      {history.map(item => (
+                        <option key={item.savedAt} value={item.savedAt}>
+                          {new Date(item.savedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {insightFromDistill(item.result)?.source ?? '蒸馏结果'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                      <p className="topics-hint">勾选后每条选题会附「对标依据」（按当前关键词匹配爆款并附原视频链接，不改标题规则）；取消勾选则按纯规则生成。</p>
+                {fullInsight && fullInsight.viral.length > 0 && (
+                  <ul className="topics-insight__viral">
+                    {fullInsight.viral.slice(0, 5).map(video => (
+                      <li key={video.videoId || video.title}>
+                        <span>{video.title}</span>
+                        <em>{video.channelTitle} · {fmtInsightViews(video.views)} 播放{video.viralMultiple !== null ? ` · ×${video.viralMultiple}` : ''}</em>
+                        <div className="topics-insight__viral-actions">
+                          {video.url && <a className="topics-inline-link" href={video.url} target="_blank" rel="noopener noreferrer">原视频</a>}
+                          <button type="button" className="topics-btn topics-btn--small" onClick={() => generateFromViral(video)}>用这条出同款选题</button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {fullInsight && fullInsight.keywords.length > 0 && (
+                  <div className="topics-insight__chips">
+                    <span className="topics-hint">高频词（点一下填入关键词）</span>
+                    {fullInsight.keywords.slice(0, 8).map(item => (
+                      <button key={item.word} type="button" className="topics-chip" onClick={() => { setKeyword(item.word); flash(`已填入关键词：${item.word}`) }}>{item.word} ×{item.count}</button>
+                    ))}
+                  </div>
+                )}
+                {focusVideoId && (
+                  <p className="topics-note">当前整批选题引用指定爆款：{fullInsight?.viral.find(video => video.videoId === focusVideoId)?.title ?? focusVideoId}（点「重新生成一批」可恢复轮流引用）</p>
+                )}
+                <div className="topics-insight__actions">
+                  <button type="button" className="topics-btn" onClick={refreshDistill}>刷新对标数据</button>
+                  <Link className="topics-ghost" to="/analytics?view=analysis">去重新蒸馏</Link>
+                </div>
+              </>
+            )}
+          </div>
+
+          <h2>评论证据 / 导入数据包</h2>
         <div className="topics-insight topics-evidence-panel">
           <div className="topics-evidence__subhead"><MessageSquare size={13} aria-hidden="true" />YouTube 高赞评论（官方 API）</div>
           <label className="topics-field">
@@ -657,59 +711,8 @@ export default function TopicsPage() {
               )}
             </div>
           )}
+          </div>
         </div>
-
-        <h2>平台</h2>
-        <div className="topics-chips" role="group" aria-label="发布平台">
-          {TOPIC_PLATFORMS.map(item => <button key={item.id} type="button" className="topics-chip" aria-pressed={platform === item.id} onClick={() => setPlatform(item.id)}><BrandIcon id={item.id} size={15} />{item.name}</button>)}
-        </div>
-        <p className="topics-note">{TOPIC_PLATFORMS.find(item => item.id === platform)?.note}</p>
-
-        <h2>角度</h2>
-        <div className="topics-chips" role="group" aria-label="内容角度">
-          {TOPIC_ANGLES.map(item => <button key={item.id} type="button" className="topics-chip" aria-pressed={angle === item.id} onClick={() => setAngle(item.id)}>{item.name}</button>)}
-        </div>
-        <p className="topics-note">{TOPIC_ANGLES.find(item => item.id === angle)?.line}</p>
-
-        <div className="topics-actions">
-          <button type="button" className="topics-go" onClick={() => generate(seed + 1)}><Sparkles size={15} aria-hidden="true" />生成一批选题</button>
-          <button type="button" className="topics-btn" onClick={() => generate(seed + 1)}><RefreshCw size={14} aria-hidden="true" />换一批</button>
-          <button type="button" className="topics-btn topics-btn--ai" disabled={aiBusy} onClick={() => { void generateWithModel() }}>
-            <Sparkles size={14} aria-hidden="true" />{aiBusy ? '模型生成中…' : '用模型生成 10 条'}
-          </button>
-        </div>
-        {(modelStatus?.candidates?.length ?? 0) > 1 && (
-          <label className="topics-field topics-ai-source">
-            <span>模型来源（切换后记住选择）</span>
-            <select
-              value={modelStatus?.candidates?.some(item => item.connectionId === aiConnectionId) ? aiConnectionId : modelStatus?.candidates?.[0]?.connectionId ?? ''}
-              onChange={event => {
-                const next = event.target.value
-                setAiConnectionId(next)
-                saveAiSource(next)
-                setAiNote('')
-              }}
-            >
-              {(modelStatus?.candidates ?? []).map(item => (
-                <option key={item.connectionId} value={item.connectionId}>{item.name} · {item.model}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        <p className="topics-model-note" data-ready={modelStatus?.available ? 'true' : undefined}>
-          {modelStatus === null
-            ? '正在检查模型连接…未配置模型时规则生成照常可用。'
-            : modelStatus.available
-              ? (() => {
-                  const picked = modelStatus.candidates?.find(item => item.connectionId === aiConnectionId)
-                  const name = picked?.name ?? modelStatus.name ?? '模型 API'
-                  const model = picked?.model ?? modelStatus.model ?? ''
-                  return `模型生成已就绪：${name}${model ? ` · ${model}` : ''}；生成 10 条带对标依据选题，失败会回落到规则生成。`
-                })()
-              : `模型生成暂不可用：${modelStatus.reason ?? '还没有接通模型'}；不配置也能用上面的规则生成。`}
-        </p>
-        {aiNote && <p className="topics-ai-note" role="status">{aiNote}</p>}
-        <p className="topics-hint topics-hint--foot">同一关键词换一批会给不同的标题骨架；满意的那条存进选题篮，点「去写稿」会带着标题、钩子和大纲进入文案发布。</p>
       </section>
 
       <section className="topics-result" aria-labelledby="topics-result-title">

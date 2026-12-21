@@ -60,7 +60,7 @@ export default function CrmRulesTab({ state, mutate, flash }: Props) {
 
   return (
     <div className="crm-tab-grid">
-      <section className="crm-panel" aria-label="新增标签规则">
+      <section className="crm-panel crm-form-panel" aria-label="新增标签规则">
         <h2>新增 / 补充标签规则</h2>
         <label className="crm-field">
           <span>标签名</span>
