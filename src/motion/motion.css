@@ -44,7 +44,7 @@ html[data-ui-theme=umbra] .motion-page {
 .motion-kicker { margin: 0 0 8px; font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: var(--ruok-accent-text); }
 .motion-head h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); font-weight: 600; letter-spacing: -.01em; }
 .motion-lede { margin: 10px 0 0; max-width: 720px; color: var(--ruok-ink-2); font-size: 14px; line-height: 1.7; }
-.motion-ghost { flex: none; padding: 9px 16px; border: 1px solid var(--mo-line-2); border-radius: var(--rk-r-2, 6px); color: var(--ruok-ink-2); text-decoration: none; font-size: 13px; }
+.motion-ghost { flex: none; padding: 9px 16px; border: 1px solid var(--mo-line-2); border-radius: var(--rk-r-2, 6px); color: var(--ruok-ink-2); text-decoration: none; font-size: 13px; transition: border-color var(--rk-dur-2) var(--rk-ease), color var(--rk-dur-2) var(--rk-ease); }
 .motion-ghost:hover { color: var(--ruok-ink); border-color: var(--ruok-accent); }
 
 .motion-filters { display: flex; flex-wrap: wrap; gap: 6px; max-width: 1240px; margin: 0 auto 22px; }
@@ -52,12 +52,16 @@ html[data-ui-theme=umbra] .motion-page {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 7px 14px; border: 1px solid transparent; border-radius: 999px;
   background: none; color: var(--ruok-muted); font-size: 13px; cursor: pointer;
+  transition: border-color var(--rk-dur-2) var(--rk-ease), color var(--rk-dur-2) var(--rk-ease), background-color var(--rk-dur-2) var(--rk-ease);
 }
 .motion-filters button:hover { color: var(--ruok-ink); background: rgba(255, 255, 255, .04); }
 html[data-ui-theme=warm] .motion-filters button:hover { background: #2323230a; }
 .motion-filters button[aria-pressed="true"] { border-color: var(--mo-rim); color: var(--ruok-ink); background: var(--ruok-accent-soft); }
 .motion-count { font-size: 11.5px; color: var(--ruok-faint); font-variant-numeric: tabular-nums; }
 .motion-filters button[aria-pressed="true"] .motion-count { color: var(--ruok-accent-text); }
+.motion-ghost:focus-visible, .motion-filters button:focus-visible, .motion-copy:focus-visible {
+  outline: 2px solid var(--ruok-accent); outline-offset: 2px;
+}
 
 .motion-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 16px; max-width: 1240px; margin: 0 auto; padding: 0; list-style: none; }
 
@@ -74,7 +78,9 @@ html[data-ui-theme=warm] .motion-filters button:hover { background: #2323230a; }
   position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9;
   padding: 0; border: 0; border-bottom: 1px solid var(--mo-line);
   background: var(--mo-stage); cursor: pointer; overflow: hidden;
+  transition: box-shadow var(--rk-dur-2) var(--rk-ease);
 }
+.motion-stage:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ruok-accent); }
 .motion-stage__grid {
   position: absolute; inset: 0; opacity: .5;
   background-image: linear-gradient(var(--mo-line) 1px, transparent 1px), linear-gradient(90deg, var(--mo-line) 1px, transparent 1px);
@@ -103,14 +109,15 @@ html[data-ui-theme=warm] .motion-demo { box-shadow: inset 0 1px 0 #efefef, 0 6px
 .motion-card__top h3 { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--ruok-ink); }
 .motion-tag { flex: none; padding: 1px 7px; border: 1px solid var(--mo-line-2); border-radius: 999px; font-size: 11px; color: var(--ruok-muted); }
 .motion-card__body > p { margin: 7px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--ruok-muted); }
-.motion-spec { font-variant-numeric: tabular-nums; color: var(--ruok-faint) !important; }
+.motion-spec { margin-bottom: 12px !important; font-variant-numeric: tabular-nums; color: var(--ruok-faint) !important; }
 .motion-spec i { margin: 0 5px; font-style: normal; opacity: .6; }
 .motion-copy {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  margin-top: 12px; padding: 8px 12px;
+  align-self: flex-start; margin-top: auto; padding: 8px 12px;
   border: 1px solid var(--mo-line-2); border-radius: var(--rk-r-2, 6px);
   background: rgba(255, 255, 255, .04); color: var(--ruok-ink-2);
   font-size: 12.5px; cursor: pointer;
+  transition: border-color var(--rk-dur-2) var(--rk-ease), color var(--rk-dur-2) var(--rk-ease), background-color var(--rk-dur-2) var(--rk-ease), filter var(--rk-dur-2) var(--rk-ease);
 }
 html[data-ui-theme=warm] .motion-copy { background: #ffffffb8; }
 .motion-copy:hover { border-color: var(--ruok-accent); color: var(--ruok-ink); }
@@ -122,7 +129,8 @@ html[data-ui-theme=warm] .motion-copy[data-done] { color: var(--ruok-accent-text
   border: 1px solid var(--mo-line); border-radius: var(--rk-r-4, 14px);
   background: var(--mo-surface); box-shadow: inset 0 1px 0 var(--mo-rim-hi);
 }
-.motion-usage h2 { margin: 0 0 10px; font-size: 13px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--ruok-muted); }
+.motion-usage h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--ruok-muted); }
+.motion-usage h2::before { content: ""; flex: none; width: 3px; height: 12px; border-radius: 999px; background: var(--ruok-accent); }
 .motion-usage p { margin: 0; font-size: 12.5px; line-height: 1.75; color: var(--ruok-ink-2); }
 .motion-usage p + p { margin-top: 8px; }
 .motion-usage code { padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .06); font-size: 12px; color: var(--ruok-accent-hi); }
