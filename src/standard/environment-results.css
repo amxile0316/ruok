@@ -1,0 +1,33 @@
+/* 出片工具检查结果：通过项给出路径，未通过项先给原因与处理办法，技术输出默认折叠。 */
+.env-check { display: grid; gap: 10px; color: var(--ruok-ink, inherit); }
+.env-check .env-check__lead { margin: 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--ruok-warning) 34%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--ruok-warning) 9%, transparent); font-size: 12.5px !important; line-height: 1.7; font-weight: 500; }
+.env-check .env-check__ready { margin: 0; color: var(--ruok-muted, #93a09b); font-size: 12.5px; line-height: 1.7; }
+.env-check__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.env-check__item { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--ruok-line, rgba(255, 255, 255, .1)); border-radius: 10px; background: color-mix(in srgb, var(--ruok-ink, #fff) 3%, transparent); }
+.env-check__item--warn { border-color: color-mix(in srgb, var(--ruok-warning) 34%, var(--ruok-line, rgba(255, 255, 255, .1))); }
+.env-check__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.env-check__mark { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 1; color: var(--ruok-accent-text, var(--ruok-accent)); background: color-mix(in srgb, var(--ruok-accent) 16%, transparent); }
+.env-check__item--warn .env-check__mark { color: var(--ruok-warning); background: color-mix(in srgb, var(--ruok-warning) 14%, transparent); }
+.env-check__label { min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; color: var(--ruok-ink, inherit); }
+.env-check__state { margin-left: auto; flex: none; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .04em; white-space: nowrap; }
+.env-check__state--ok { color: var(--ruok-accent-text, var(--ruok-accent)); background: color-mix(in srgb, var(--ruok-accent) 14%, transparent); }
+.env-check__state--warn { color: var(--ruok-warning); background: color-mix(in srgb, var(--ruok-warning) 13%, transparent); }
+.env-check__body { display: grid; gap: 6px; padding-left: 26px; min-width: 0; }
+.env-check .env-check__value,
+.env-check .env-check__summary,
+.env-check .env-check__path,
+.env-check .env-check__install { margin: 0; overflow-wrap: anywhere; }
+.env-check .env-check__value { white-space: pre-line; font-size: 12.5px !important; line-height: 1.65; color: var(--ruok-ink-2, var(--ruok-ink, inherit)); }
+.env-check .env-check__path { white-space: pre-line; font-size: 11.5px !important; line-height: 1.6; color: var(--ruok-muted, #93a09b); }
+.env-check .env-check__summary { font-size: 12.5px !important; line-height: 1.65; font-weight: 500; color: var(--ruok-warning); }
+.env-check .env-check__install { font-size: 12.5px !important; line-height: 1.75; color: var(--ruok-ink-2, var(--ruok-ink, inherit)); }
+.env-check__detail { margin-top: 2px; font-size: 11.5px !important; color: var(--ruok-muted, #93a09b); }
+.env-check__detail summary { cursor: pointer; width: fit-content; padding: 2px 0; transition: color var(--rk-dur-2, 180ms) var(--rk-ease, ease); }
+.env-check__detail summary:hover { color: var(--ruok-ink-2, var(--ruok-ink)); }
+.env-check__detail summary:focus-visible { outline: 2px solid var(--ruok-accent, #d6a85f); outline-offset: 2px; border-radius: 4px; }
+.env-check__detail pre { margin: 8px 0 0; padding: 10px 12px; max-height: 220px; overflow: auto; border: 1px solid var(--ruok-line, rgba(255, 255, 255, .1)); border-radius: 8px; background: color-mix(in srgb, var(--ruok-ink, #000) 5%, transparent); color: var(--ruok-ink-2, inherit); font: 11px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.env-check-panel__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.env-check-panel__head h3 { margin: 0 !important; }
+.env-check-panel__status { margin: 4px 0 0; font-size: 12px !important; }
+.env-check-panel__status:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { .env-check__detail summary { transition: none; } }
