@@ -42,7 +42,7 @@ export type EvidenceTopicIdea = {
   readonly format?: string
 }
 
-export type EvidenceSource = 'import' | 'youtube-comments' | 'reddit'
+export type EvidenceSource = 'import' | 'youtube-comments' | 'bilibili-comments' | 'reddit' | 'platform'
 
 export type EvidencePack = {
   readonly version: 1
@@ -86,6 +86,9 @@ export type YouTubeCommentsResult = {
   warnings: string[]
 }
 
+/** B 站公开一级评论采集结果：结构与 YouTube 评论一致，便于共用证据包与未解决问题识别。 */
+export type BilibiliCommentsResult = YouTubeCommentsResult
+
 export type RedditEvidenceResult = {
   generatedAt: string
   targets: Array<{kind: 'subreddit' | 'post'; value: string}>
@@ -108,6 +111,24 @@ export type RedditEvidenceResult = {
     score: number | null
     author: string
     createdAt: string
+  }>
+  warnings: string[]
+}
+
+export type MultiPlatformEvidenceResult = {
+  generatedAt: string
+  platform: 'bilibili' | 'x' | 'douyin' | 'xiaohongshu'
+  items: Array<{
+    id: string
+    platform: string
+    title: string
+    url: string
+    author: string
+    views: number | null
+    likes: number | null
+    comments: number | null
+    publishedAt: string
+    text?: string
   }>
   warnings: string[]
 }
@@ -808,6 +829,71 @@ export function packFromYouTubeComments(result: YouTubeCommentsResult, options: 
     summary: `来自 ${videos.length} 个 YouTube 视频的 ${comments.length} 条高赞评论`,
     videos,
     comments,
+    voiceGroups: [],
+    warnings: result.warnings,
+  }, options)
+}
+
+/** 把 B 站公开评论采集结果转成统一证据包（评论进入未解决问题识别）。 */
+export function packFromBilibiliComments(result: BilibiliCommentsResult, options: EvidenceParseOptions = {}): EvidencePack {
+  const videos: EvidenceVideo[] = result.videos.slice(0, MAX_VIDEOS).map(video => ({
+    platform: 'bilibili',
+    title: video.title,
+    url: video.url,
+    channel: video.channelTitle,
+    views: video.views,
+    likes: video.likes,
+    comments: video.comments,
+    publishedAt: video.publishedAt,
+  }))
+  const comments: EvidenceComment[] = result.comments.slice(0, MAX_COMMENTS).map(comment => ({
+    text: comment.text.slice(0, MAX_TEXT),
+    likes: comment.likes,
+    ...(comment.author ? {author: comment.author.slice(0, 80)} : {}),
+    ...(comment.videoTitle ? {videoTitle: comment.videoTitle.slice(0, 200)} : {}),
+    ...(comment.videoUrl ? {videoUrl: comment.videoUrl} : {}),
+    ...(comment.publishedAt ? {publishedAt: comment.publishedAt.slice(0, 40)} : {}),
+  }))
+  return buildPack({
+    name: options.fileName ?? `B 站评论 · ${videos.length} 个作品`,
+    source: 'bilibili-comments',
+    sourceLabel: 'B 站公开评论',
+    summary: `来自 ${videos.length} 个 B 站作品的 ${comments.length} 条公开评论`,
+    videos,
+    comments,
+    voiceGroups: [],
+    warnings: result.warnings,
+  }, options)
+}
+
+/** 多平台直连采集的中文平台名：只用于证据包标题与来源文案。 */
+export const MULTI_EVIDENCE_LABELS: Readonly<Record<MultiPlatformEvidenceResult['platform'], string>> = {
+  bilibili: 'B 站',
+  x: 'X',
+  douyin: '抖音',
+  xiaohongshu: '小红书',
+}
+
+/** 把 B 站 / X / 抖音 / 小红书直连采集结果转成统一证据包（样本进爆款证据，评论原文仍靠导入或 YouTube / Reddit）。 */
+export function packFromMultiPlatform(result: MultiPlatformEvidenceResult, options: EvidenceParseOptions = {}): EvidencePack {
+  const label = MULTI_EVIDENCE_LABELS[result.platform] ?? result.platform
+  const videos: EvidenceVideo[] = result.items.slice(0, MAX_VIDEOS).map(item => ({
+    platform: item.platform || result.platform,
+    title: item.title || `${label}内容 ${item.id}`,
+    url: item.url,
+    channel: item.author || label,
+    views: item.views,
+    likes: item.likes,
+    comments: item.comments,
+    publishedAt: item.publishedAt,
+  }))
+  return buildPack({
+    name: options.fileName ?? `${label} · ${videos.length} 条链接样本`.slice(0, 120),
+    source: 'platform',
+    sourceLabel: `直连采集 · ${label}`,
+    summary: `来自 ${videos.length} 条${label}公开内容样本`,
+    videos,
+    comments: [],
     voiceGroups: [],
     warnings: result.warnings,
   }, options)

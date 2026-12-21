@@ -3,7 +3,7 @@
  * API Key 只用于本次请求（与运营分析的 YouTube 采集共用本机记录），不会写入证据包。
  */
 import type {FetchLike} from '../analytics/metrics-client.ts'
-import {packFromReddit, packFromYouTubeComments, type EvidencePack, type RedditEvidenceResult, type YouTubeCommentsResult} from './topic-evidence.ts'
+import {packFromBilibiliComments, packFromMultiPlatform, packFromReddit, packFromYouTubeComments, type BilibiliCommentsResult, type EvidencePack, type MultiPlatformEvidenceResult, type RedditEvidenceResult, type YouTubeCommentsResult} from './topic-evidence.ts'
 
 export type YouTubeCommentsInput = {
   videos: string
@@ -24,6 +24,25 @@ export async function fetchYouTubeCommentEvidence(input: YouTubeCommentsInput, f
   const data = await response.json() as {ok?: boolean; result?: YouTubeCommentsResult; error?: string}
   if (!response.ok || !data.ok || !data.result) throw Error(data.error || 'YouTube 评论没有返回结果')
   return packFromYouTubeComments(data.result)
+}
+
+export type BilibiliCommentsInput = {
+  /** 1–5 个 B 站作品链接、BV 号或 av 号（每行一个）。 */
+  targets: string
+  /** 每个作品的公开一级评论数（5–50）。 */
+  limit?: number
+}
+
+/** B 站公开高赞一级评论证据：走本机服务端公开接口，不需要登录或 API Key。 */
+export async function fetchBilibiliCommentEvidence(input: BilibiliCommentsInput, fetchImpl: FetchLike = fetch): Promise<EvidencePack> {
+  const response = await fetchImpl('/api/metrics/bilibili/comments', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({targets: input.targets, limit: input.limit}),
+  })
+  const data = await response.json() as {ok?: boolean; result?: BilibiliCommentsResult; error?: string}
+  if (!response.ok || !data.ok || !data.result) throw Error(data.error || 'B 站评论没有返回结果')
+  return packFromBilibiliComments(data.result)
 }
 
 export type RedditEvidenceInput = {
@@ -48,4 +67,29 @@ export async function fetchRedditEvidence(input: RedditEvidenceInput, fetchImpl:
   const data = await response.json() as {ok?: boolean; result?: RedditEvidenceResult; error?: string}
   if (!response.ok || !data.ok || !data.result) throw Error(data.error || 'Reddit 没有返回结果')
   return packFromReddit(data.result)
+}
+
+export type MultiPlatformEvidenceInput = {
+  platform: 'bilibili' | 'x' | 'douyin' | 'xiaohongshu'
+  targets: string
+  /** 可选账号标识：B 站 UID 或抖音主页链接 / sec_uid。 */
+  uid?: string
+  limit?: number
+}
+
+/** B 站 / X / 抖音 / 小红书链接直连采集为选题证据包；复用本机服务端现有公开采集器。 */
+export async function fetchMultiPlatformEvidence(input: MultiPlatformEvidenceInput, fetchImpl: FetchLike = fetch): Promise<EvidencePack> {
+  const response = await fetchImpl('/api/metrics/evidence/collect', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      platform: input.platform,
+      targets: input.targets,
+      uid: input.uid ?? '',
+      limit: input.limit,
+    }),
+  })
+  const data = await response.json() as {ok?: boolean; result?: MultiPlatformEvidenceResult; error?: string}
+  if (!response.ok || !data.ok || !data.result) throw Error(data.error || '多平台直连采集没有返回结果')
+  return packFromMultiPlatform(data.result)
 }

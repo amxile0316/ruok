@@ -359,12 +359,14 @@ export function generateTopics(
   const used = new Set<string>()
   const usedHooks = new Set<string>()
   const topics: Topic[] = []
+  // 有数据依据时一批给 10 条（与模型生成口径一致）；没有依据保持 6 条。
+  const batchSize = insight ? 10 : 6
   const renderHook = (pattern: string, count: number, step: string, step2: string) => pattern
     .replaceAll('{k}', key)
     .replaceAll('{n}', String(count))
     .replaceAll('{a}', step)
     .replaceAll('{b}', step2)
-  for (let index = 0; topics.length < 6 && index < 40; index += 1) {
+  for (let index = 0; topics.length < batchSize && index < 60; index += 1) {
     const count = 3 + Math.floor(next() * 4)
     const step = pick(STEPS, next)
     const step2 = pick(STEPS.filter(item => item !== step), next)
@@ -380,7 +382,8 @@ export function generateTopics(
         break
       }
     }
-    if (!hook) continue
+    // 钩子模板数量有限：都试过一遍时允许复用，保证有依据时仍能凑满 10 条。
+    if (!hook) hook = renderHook(hooks[start], count, step, step2)
     used.add(title)
     usedHooks.add(hook)
     const evidence = insight ? pickEvidence(insight, index, keyword, options.focusVideoId) : {text: ''}

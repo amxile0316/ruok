@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { insightFromEvidencePack, mergeTopicInsights, parseEvidencePack, type EvidencePack } from './topic-evidence'
 import { detectUnresolvedQuestions, generateGapTopics, type UnresolvedQuestion } from './topic-gaps'
 import { loadEvidencePacks, removeEvidencePack, saveEvidencePack } from './evidence-store'
-import { fetchRedditEvidence, fetchYouTubeCommentEvidence } from './topic-evidence-client'
+import { fetchBilibiliCommentEvidence, fetchMultiPlatformEvidence, fetchRedditEvidence, fetchYouTubeCommentEvidence } from './topic-evidence-client'
 import { Link, useNavigate } from 'react-router'
 import { Check, Copy, Lightbulb, MessageSquare, PenLine, RefreshCw, Sparkles, Trash2, TrendingUp, Upload } from 'lucide-react'
 import { TOPIC_ANGLES, TOPIC_PLATFORMS, generateTopics, insightFromDistill, type Topic, type TopicAngle, type TopicInsight, type TopicPlatform } from './topic-generator'
@@ -34,6 +34,20 @@ type SavedTopic = Pick<Topic, 'id' | 'title' | 'hook' | 'angle' | 'platform' | '
 type TrendSourceOption = { readonly id: string; readonly name: string; readonly note: string }
 type TrendItem = { readonly title: string; readonly link?: string; readonly publishedAt?: string }
 type TrendResponse = { ok?: boolean; error?: string; source?: { name: string }; fetchedAt?: string; cached?: boolean; items?: TrendItem[] }
+
+type MultiEvidencePlatform = 'bilibili' | 'x' | 'douyin' | 'xiaohongshu'
+const MULTI_PLATFORM_OPTIONS: readonly {readonly value: MultiEvidencePlatform; readonly label: string}[] = [
+  { value: 'bilibili', label: 'B 站' },
+  { value: 'x', label: 'X' },
+  { value: 'douyin', label: '抖音' },
+  { value: 'xiaohongshu', label: '小红书' },
+]
+const MULTI_FIELD: Readonly<Record<MultiEvidencePlatform, {label: string; placeholder: string}>> = {
+  bilibili: { label: '作品链接、BV 号或 av 号（每行一个）', placeholder: 'https://www.bilibili.com/video/BV...' },
+  x: { label: '帖子链接或推文 ID（每行一个）', placeholder: 'https://x.com/.../status/...' },
+  douyin: { label: '作品链接、分享短链或视频 ID（每行一个）', placeholder: 'https://www.douyin.com/video/...' },
+  xiaohongshu: { label: '带 xsec_token 的完整笔记链接（每行一个）', placeholder: 'https://www.xiaohongshu.com/explore/...?xsec_token=...' },
+}
 
 const platformName = (id: TopicPlatform) => TOPIC_PLATFORMS.find(item => item.id === id)?.name ?? id
 const angleName = (id: TopicAngle) => TOPIC_ANGLES.find(item => item.id === id)?.name ?? id
@@ -95,6 +109,14 @@ export default function TopicsPage() {
     try { return window.localStorage.getItem(YOUTUBE_KEY_STORAGE) ?? '' } catch { return '' }
   })
   const [ytBusy, setYtBusy] = useState(false)
+  const [biliCommentVideos, setBiliCommentVideos] = useState('')
+  const [biliCommentLimit, setBiliCommentLimit] = useState('20')
+  const [biliCommentBusy, setBiliCommentBusy] = useState(false)
+  const [multiPlatform, setMultiPlatform] = useState<MultiEvidencePlatform>('bilibili')
+  const [multiTargets, setMultiTargets] = useState('')
+  const [multiUid, setMultiUid] = useState('')
+  const [multiLimit, setMultiLimit] = useState('10')
+  const [multiBusy, setMultiBusy] = useState(false)
   const [redditTargets, setRedditTargets] = useState('')
   const [redditPostLimit, setRedditPostLimit] = useState('10')
   const [redditCommentLimit, setRedditCommentLimit] = useState('20')
@@ -288,6 +310,67 @@ export default function TopicsPage() {
     }
   }
 
+  /** 抓取 B 站公开一级评论：走本机服务端公开接口，不需要登录或 API Key。 */
+  const fetchBiliComments = async () => {
+    if (biliCommentBusy) return
+    if (!biliCommentVideos.trim()) {
+      setEvidenceNote('先贴 1–5 个 B 站作品链接、BV 号或 av 号，再抓取评论')
+      return
+    }
+    const numeric = Number(biliCommentLimit)
+    const limit = Number.isFinite(numeric) ? Math.min(50, Math.max(5, Math.round(numeric))) : 20
+    setBiliCommentBusy(true)
+    setEvidenceNote('')
+    try {
+      const pack = await fetchBilibiliCommentEvidence({targets: biliCommentVideos, limit})
+      setBiliCommentLimit(String(limit))
+      const packs = saveEvidencePack(pack)
+      applyEvidencePack(
+        pack,
+        packs,
+        pack.warnings.length
+          ? `已抓取 ${pack.videos.length} 个 B 站作品的 ${pack.comments.length} 条公开评论并带入选题；注意：${pack.warnings.join('；')}`
+          : `已抓取 ${pack.videos.length} 个 B 站作品的 ${pack.comments.length} 条公开评论并带入选题`,
+      )
+      flash(`已采集 ${pack.comments.length} 条 B 站评论`)
+    } catch (error) {
+      setEvidenceNote(`B 站评论抓取失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setBiliCommentBusy(false)
+    }
+  }
+
+  /** 直连采集 B 站 / X / 抖音 / 小红书的公开内容为爆款样本证据（不写运营库；评论原文另用 B 站评论、YouTube、Reddit 或导入）。 */
+  const fetchMulti = async () => {
+    if (multiBusy) return
+    const account = (multiPlatform === 'bilibili' || multiPlatform === 'douyin') ? multiUid.trim() : ''
+    if (!multiTargets.trim() && !account) {
+      setEvidenceNote('先贴作品/笔记/帖子链接，或填可选账号标识，再点击直连采集')
+      return
+    }
+    const limit = Math.min(multiPlatform === 'xiaohongshu' ? 5 : 20, Math.max(1, Math.round(Number(multiLimit) || 10)))
+    setMultiBusy(true)
+    setEvidenceNote('')
+    try {
+      const pack = await fetchMultiPlatformEvidence({platform: multiPlatform, targets: multiTargets, uid: account, limit})
+      setMultiLimit(String(limit))
+      const packs = saveEvidencePack(pack)
+      applyEvidencePack(
+        pack,
+        packs,
+        pack.warnings.length
+          ? `已直连采集 ${pack.videos.length} 条样本并带入选题；注意：${pack.warnings.join('；')}`
+          : `已直连采集 ${pack.videos.length} 条公开样本并带入选题`,
+      )
+      const multiLabel = MULTI_PLATFORM_OPTIONS.find(item => item.value === multiPlatform)?.label ?? multiPlatform
+      flash(`已采集 ${pack.videos.length} 条${multiLabel}样本`)
+    } catch (error) {
+      setEvidenceNote(`直连采集失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setMultiBusy(false)
+    }
+  }
+
   /** 抓取 Reddit 公开热帖/一级评论：走本机服务端公开 JSON，不需要登录或 API Key。 */
   const fetchReddit = async () => {
     if (redditBusy) return
@@ -469,7 +552,7 @@ export default function TopicsPage() {
       kicker="选题 · 本机规则"
       title="智能选题"
       lede="给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲和建议内容形式。"
-      sublede="默认在本机按规则生成、不调用模型；接通模型 API 后可参考对标蒸馏或评论证据生成 10 条带依据选题，未接通或失败会自动回落。热点取词只读公开 RSS 标题；支持 YouTube / B 站对标蒸馏、YouTube 与 Reddit 公开评论、外部数据包（insights.json、CSV、Markdown 等）；评论里的提问会自动识别为「评论区未解决问题」，可一键变成回应这些问题的选题。不写稿、不发布。"
+      sublede="默认在本机按规则生成、不调用模型；接通模型 API 后可参考对标蒸馏或评论证据生成 10 条带依据选题，未接通或失败会自动回落。热点取词只读公开 RSS 标题；支持 YouTube / B 站对标蒸馏、YouTube / B 站 / Reddit 公开评论、B 站 / X / 抖音 / 小红书链接直连采集、外部数据包（insights.json、CSV、Markdown 等）；评论里的提问会自动识别为「评论区未解决问题」，可一键变成回应这些问题的选题。不写稿、不发布。"
       actions={<PageHeaderLink to="/">返回首页</PageHeaderLink>}
     />
 
@@ -649,6 +732,78 @@ export default function TopicsPage() {
               <MessageSquare size={13} aria-hidden="true" />{ytBusy ? '抓取评论中…' : '抓取高赞评论'}
             </button>
             <span className="topics-hint">只读公开一级评论，按点赞排序；最多 5 个视频 × 每视频 50 条，不抓楼中楼，也不会保存或展示 Key。</span>
+          </div>
+
+          <div className="topics-evidence__subhead"><MessageSquare size={13} aria-hidden="true" />B 站公开评论（公开接口）</div>
+          <label className="topics-field">
+            <span>作品链接、BV 号或 av 号（1–5 个，每行一个）</span>
+            <textarea
+              rows={2}
+              value={biliCommentVideos}
+              onChange={event => setBiliCommentVideos(event.target.value)}
+              placeholder={'https://www.bilibili.com/video/BV...\n或 BV1xxxxxxxxx'}
+              spellCheck={false}
+            />
+          </label>
+          <div className="topics-evidence__grid">
+            <label className="topics-field topics-evidence__limit">
+              <span>每作品评论数（5–50）</span>
+              <input type="number" min={5} max={50} value={biliCommentLimit} onChange={event => setBiliCommentLimit(event.target.value)} />
+            </label>
+          </div>
+          <div className="topics-evidence__actions">
+            <button type="button" className="topics-btn topics-btn--ai" disabled={biliCommentBusy} onClick={() => { void fetchBiliComments() }}>
+              <MessageSquare size={13} aria-hidden="true" />{biliCommentBusy ? '抓取评论中…' : '抓取 B 站评论'}
+            </button>
+            <span className="topics-hint">只读公开一级评论，按点赞排序；不需要登录或 API Key，不抓楼中楼；评论会自动识别未解决问题。</span>
+          </div>
+
+          <div className="topics-evidence__subhead"><TrendingUp size={13} aria-hidden="true" />多平台链接直连采集（B 站 / X / 抖音 / 小红书）</div>
+          <div className="topics-chips" role="group" aria-label="直连采集平台">
+            {MULTI_PLATFORM_OPTIONS.map(item => (
+              <button
+                key={item.value}
+                type="button"
+                className="topics-chip"
+                aria-pressed={multiPlatform === item.value}
+                onClick={() => setMultiPlatform(item.value)}
+              >
+                <BrandIcon id={item.value} size={14} />{item.label}
+              </button>
+            ))}
+          </div>
+          <label className="topics-field">
+            <span>{MULTI_FIELD[multiPlatform].label}</span>
+            <textarea
+              rows={2}
+              value={multiTargets}
+              onChange={event => setMultiTargets(event.target.value)}
+              placeholder={MULTI_FIELD[multiPlatform].placeholder}
+              spellCheck={false}
+            />
+          </label>
+          {(multiPlatform === 'bilibili' || multiPlatform === 'douyin') && (
+            <label className="topics-field">
+              <span>{multiPlatform === 'bilibili' ? 'UP 主 UID（可选，顺带采最近作品）' : '主页链接 / sec_uid（可选，顺带采粉丝）'}</span>
+              <input
+                value={multiUid}
+                onChange={event => setMultiUid(event.target.value)}
+                placeholder={multiPlatform === 'bilibili' ? '如 123456 或空间链接' : '如 https://www.douyin.com/user/MS4wLjABAAAA...'}
+                spellCheck={false}
+              />
+            </label>
+          )}
+          <div className="topics-evidence__grid">
+            <label className="topics-field">
+              <span>最多条数（1–{multiPlatform === 'xiaohongshu' ? 5 : 20}）</span>
+              <input type="number" min={1} max={multiPlatform === 'xiaohongshu' ? 5 : 20} value={multiLimit} onChange={event => setMultiLimit(event.target.value)} />
+            </label>
+          </div>
+          <div className="topics-evidence__actions">
+            <button type="button" className="topics-btn topics-btn--ai" disabled={multiBusy} onClick={() => { void fetchMulti() }}>
+              <TrendingUp size={13} aria-hidden="true" />{multiBusy ? '采集中…' : '直连采集到证据'}
+            </button>
+            <span className="topics-hint">只读平台公开页/公开接口，不走第三方数据服务；小红书需先在运营分析扫码登录；评论区原文可另用上方 B 站评论、YouTube、Reddit 或数据包导入；TikTok 暂无公开匿名接口。</span>
           </div>
 
           <div className="topics-evidence__subhead"><MessageSquare size={13} aria-hidden="true" />Reddit 公开热帖 / 评论（公开 JSON）</div>

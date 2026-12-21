@@ -117,7 +117,7 @@ test('带入对标依据后：每条选题都有可追溯依据，轮流引用�
   const insight = insightFromDistill(distill())
   assert.ok(insight)
   const topics = generateTopics('AI 视频', 'bilibili', 'tutorial', 2, insight)
-  assert.equal(topics.length, 6)
+  assert.equal(topics.length, 10, '有数据依据时一批 10 条')
   assert.ok(topics.every(topic => typeof topic.evidence === 'string' && topic.evidence.length > 0))
   assert.match(String(topics[0].evidence), /对标爆款《The Most Insane AI Film》/)
   assert.match(String(topics[0].evidence), /5–10 分钟档播放中位数 34\.9 万（2 条）/)
@@ -140,7 +140,7 @@ test('评论需求证据：没有爆款或只有原话分组时也能给出可�
     ],
   }
   const topics = generateTopics('AI 视频', 'xiaohongshu', 'checklist', 1, groupsOnly)
-  assert.equal(topics.length, 6)
+  assert.equal(topics.length, 10, '带评论依据同样生成 10 条')
   assert.ok(topics.every(topic => topic.format === '清单图文（可配 45 秒口播）'))
   assert.match(String(topics[0].evidence), /评论需求「配音不自然」：「AI 配音听起来很假」/)
   assert.match(String(topics[1].evidence), /评论需求「不会写提示词」：「提示词模板能分享吗」/)
@@ -245,9 +245,9 @@ test('对标依据按关键词匹配挑选，选题卡附原视频链接；一�
   // 没有命中任何爆款时保持原顺序轮流引用
   assert.match(pickEvidence(insight, 0, '口播录制').text, /《The Most Insane AI Film》/)
 
-  // 指定爆款：整批 6 条都引用它，并带同一条原视频链接
+  // 指定爆款：整批 10 条都引用它，并带同一条原视频链接
   const focus = generateTopics('AI 视频', 'douyin', 'checklist', 3, insight, {focusVideoId: 'v2'})
-  assert.equal(focus.length, 6)
+  assert.equal(focus.length, 10)
   assert.ok(focus.every(topic => /《Wildest Trailer》/.test(String(topic.evidence))))
   assert.ok(focus.every(topic => topic.evidenceUrl === 'https://www.youtube.com/watch?v=v2'))
 

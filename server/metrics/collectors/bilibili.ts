@@ -80,6 +80,8 @@ export function signWbi(params: Record<string, string>, keys: WbiKeys, at: numbe
 
 export type BilibiliWorkStat = {
   bvid: string;
+  /** 作品 aid：评论接口需要，view 不返回时留 null。 */
+  aid: number | null;
   title: string;
   publishedAt: string;
   durationSec: number | null;
@@ -127,6 +129,7 @@ async function workStatOnce(ref: string, http: HttpText): Promise<BilibiliWorkSt
     code?: number;
     message?: string;
     data?: {
+      aid?: number;
       bvid?: string;
       title?: string;
       pubdate?: number;
@@ -145,6 +148,7 @@ async function workStatOnce(ref: string, http: HttpText): Promise<BilibiliWorkSt
   const stat = data.stat ?? {};
   return {
     bvid: data.bvid || ref,
+    aid: count(data.aid),
     title: data.title || '',
     publishedAt: typeof data.pubdate === 'number' ? new Date(data.pubdate * 1000).toISOString() : '',
     durationSec: typeof data.duration === 'number' && Number.isFinite(data.duration) && data.duration >= 0 ? Math.round(data.duration) : null,
