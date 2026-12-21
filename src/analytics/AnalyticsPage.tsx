@@ -638,6 +638,208 @@ export default function AnalyticsPage() {
         </section>
       )}
 
+      <section className="an-kpis">
+        <div><span>作品</span><b>{stats.count}</b></div>
+        <div><span>总播放</span><b>{compact(stats.views)}</b></div>
+        <div><span>平均互动率</span><b>{pct(stats.engagement)}</b></div>
+        <div><span>播放中位数</span><b>{compact(Math.round(stats.medianViews))}</b></div>
+      </section>
+
+      {draft && (
+        <section className="an-panel an-form">
+          <h2>{editingId ? '更新作品数据' : '录入作品'}</h2>
+          {origin && <p className="an-origin">来自文案发布：<b>{origin.title}</b>。标题、平台和钩子已填好，补上播放与互动数据即可保存。</p>}
+          <div className="an-fields">
+            {field('标题', 'title')}
+            <label className="an-field"><span>平台</span>
+              <select value={draft.platform} onChange={event => setDraft({...draft, platform: event.target.value})}>
+                {PLATFORMS.map(platform => <option key={platform} value={platform}>{platform}</option>)}
+              </select>
+            </label>
+            {field('发布日期', 'publishedAt', 'date')}
+            {field('平台作品 ID（可选）', 'platformWorkId')}
+            {field('时长（秒）', 'durationSec', 'number')}
+            {field('风格', 'style')}
+            {field('开头钩子', 'hook')}
+            {field('题材', 'topic')}
+            {field('播放', 'views', 'number')}
+            {field('点赞', 'likes', 'number')}
+            {field('评论', 'comments', 'number')}
+            {field('转发', 'shares', 'number')}
+            {field('收藏', 'saves', 'number')}
+            {field('涨粉', 'follows', 'number')}
+          </div>
+          <p className="an-hint">「平台作品 ID」留空时服务端只能按标题兜底去重，同一天同标题的作品会被合并成一条；从平台后台复制作品 ID 填进来最稳。</p>
+          <div className="an-form__actions">
+            <button type="button" className="an-btn an-btn--primary" onClick={save}>保存</button>
+            <button type="button" className="an-btn" onClick={() => { setDraft(null); setEditingId(''); setOrigin(null) }}>取消</button>
+          </div>
+        </section>
+      )}
+
+      <div className="an-grid">
+        <section className="an-panel">
+          <div className="an-panel__head"><h2>作品</h2><span className="an-hint">{sourceHint}</span>{works.length > 0 && <button type="button" className="an-link" onClick={exportCsv}>导出 CSV</button>}</div>
+          {!works.length && <p className="an-empty">还没有作品。点「录入作品」，或导入一份带「标题,播放,点赞…」表头的 CSV。</p>}
+          {works.length > 0 && (
+            <ul className="an-list">
+              {works.map(work => (
+                <li key={work.id} data-selected={work.id === selected ? 'true' : undefined}>
+                  <button type="button" className={work.id === selected ? 'is-on' : ''} onClick={() => setSelected(work.id)}>
+                    <span className="an-list__title">{work.title}</span>
+                    <span className="an-list__meta">{work.publishedAt || '未填日期'} · {work.platform} · {work.durationSec}s</span>
+                  </button>
+                  <span className="an-list__num">{compact(work.views)}<small>播放</small></span>
+                  <span className="an-list__num">{pct(metricsOf(work).engagement)}<small>互动</small></span>
+                  {localIds.has(work.id)
+                    ? <button type="button" className="an-del" onClick={() => remove(work.id)} aria-label={`删除 ${work.title}`}>删除</button>
+                    : <span className="an-hint">服务端</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="an-panel">
+          <div className="an-panel__head"><h2>{current ? '单条面板' : '总览'}</h2></div>
+          {!current && <p className="an-empty">选一条作品看它的指标、内容维度和可执行建议。</p>}
+          {current && (
+            <>
+              <h3 className="an-work-title">{current.title}</h3>
+              <div className="an-metrics">
+                <div><b>{compact(current.views)}</b><span>播放</span></div>
+                <div><b>{compact(current.likes)}</b><span>点赞</span></div>
+                <div><b>{compact(current.comments)}</b><span>评论</span></div>
+                <div><b>{compact(current.shares)}</b><span>转发</span></div>
+                <div><b>{compact(current.saves)}</b><span>收藏</span></div>
+                <div><b>{compact(current.follows)}</b><span>涨粉</span></div>
+              </div>
+              <dl className="an-facts">
+                <div><dt>互动率</dt><dd>{pct(metricsOf(current).engagement)}</dd></div>
+                <div><dt>涨粉率</dt><dd>{pct(metricsOf(current).followRate)}</dd></div>
+                <div><dt>时长</dt><dd>{current.durationSec}s · {metricsOf(current).bucket}</dd></div>
+                <div><dt>风格</dt><dd>{current.style || '未标注'}</dd></div>
+                <div><dt>钩子</dt><dd>{current.hook || '未标注'}</dd></div>
+                <div><dt>题材</dt><dd>{current.topic || '未标注'}</dd></div>
+                {current.metricsCapturedAt && <div><dt>数据更新于</dt><dd>{current.metricsCapturedAt.slice(0, 10)} · {sourceLabel(current.metricsSource)}</dd></div>}
+                {(current.extra?.spanDays ?? 1) > 1 && <div><dt>增量口径</dt><dd>{current.extra?.spanDays} 天区间增量（漏采后补采），不是当天新增</dd></div>}
+              </dl>
+              <div className="an-actions">
+                <button type="button" className="an-btn" onClick={() => editWork(current)}>更新数据</button>
+                <button type="button" className="an-btn an-btn--primary" onClick={() => nextRound(current)}>用这条结论出选题</button>
+                <button type="button" className="an-btn" onClick={() => openMemory(current)}>沉淀为画像记忆</button>
+                <span className="an-hint">把这条的题材和平台带回智能选题，直接生成下一批。</span>
+              </div>
+              {memoryOpen && (
+                <div className="an-memory">
+                  <label className="an-field">
+                    <span>沉淀到画像</span>
+                    <select value={memoryProfileId} onChange={event => setMemoryProfileId(event.target.value)}>
+                      {operations.state.profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.displayName}（{profile.platform}）</option>)}
+                    </select>
+                  </label>
+                  <label className="an-field">
+                    <span>记忆内容（会记下写入时间和关联作品，完全相同的内容不会重复）</span>
+                    <textarea rows={3} value={memoryText} onChange={event => setMemoryText(event.target.value)} />
+                  </label>
+                  <div className="an-form__actions">
+                    <button type="button" className="an-btn an-btn--primary" onClick={confirmMemory}>确认沉淀</button>
+                    <button type="button" className="an-btn" onClick={() => setMemoryOpen(false)}>取消</button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+
+      {pending.length === 0 && (
+        <section className="an-panel an-stale an-stale--clear">
+          <div className="an-panel__head"><h2>待补指标 · 0 条</h2><span className="an-hint">人工确认发布后还没录过播放与互动；点一条直接补录</span></div>
+          <p className="an-hint">目前没有待补的作品。手动录入或 CSV 导入会直接带上指标；这里只收「人工确认发布」后还没补数据的作品。</p>
+        </section>
+      )}
+
+      {pending.length > 0 && (
+        <section className="an-panel an-stale">
+          <div className="an-panel__head"><h2>待补指标 · {pending.length} 条</h2><span className="an-hint">人工确认发布后还没录过播放与互动；点一条直接补录</span></div>
+          <ul className="an-stale__list">
+            {pending.slice(0, 6).map(work => (
+              <li key={work.id}>
+                <button type="button" onClick={() => { setSelected(work.id); editWork(work) }}>
+                  <span className="an-stale__title">{work.title}</span>
+                  <span className="an-stale__meta">{work.publishedAt || '未填发布日期'} 发布 · 还没录过指标</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {pending.length > 6 && <p className="an-hint">还有 {pending.length - 6} 条。</p>}
+        </section>
+      )}
+
+      {stale.length === 0 && (
+        <section className="an-panel an-stale an-stale--clear">
+          <div className="an-panel__head"><h2>待回填指标 · 0 条</h2><span className="an-hint">超过 {METRICS_STALE_DAYS} 天未更新；点一条直接补录</span></div>
+          <p className="an-hint">目前没有过期数据。保存指标时会记下更新日期，超过 {METRICS_STALE_DAYS} 天未更新的作品会提醒你回填。</p>
+        </section>
+      )}
+
+      {stale.length > 0 && (
+        <section className="an-panel an-stale">
+          <div className="an-panel__head"><h2>待回填指标 · {stale.length} 条</h2><span className="an-hint">超过 {METRICS_STALE_DAYS} 天未更新；点一条直接补录</span></div>
+          <ul className="an-stale__list">
+            {stale.slice(0, 6).map(({work, days}) => (
+              <li key={work.id}>
+                <button type="button" onClick={() => { setSelected(work.id); editWork(work) }}>
+                  <span className="an-stale__title">{work.title}</span>
+                  <span className="an-stale__meta">{days} 天未更新 · {compact(work.views)} 播放</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {stale.length > 6 && <p className="an-hint">还有 {stale.length - 6} 条，按最久未更新排在最前面。</p>}
+        </section>
+      )}
+
+      <div className="an-grid">
+        <section className="an-panel">
+          <div className="an-panel__head"><h2>跨作品对比</h2><span className="an-hint">按播放排序，最多 8 条</span></div>
+          {works.length ? <BarChart works={works} /> : <p className="an-empty">录入后显示对比。</p>}
+          <h2 className="an-sub">发布趋势</h2>
+          <TrendChart works={works} />
+        </section>
+
+        <section className="an-panel">
+          <div className="an-panel__head"><h2>内容归因</h2></div>
+          <div className="an-tabs" role="group" aria-label="归因维度">
+            {([['style', '风格'], ['hook', '钩子'], ['topic', '题材'], ['bucket', '时长']] as const).map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={dimension === id} onClick={() => setDimension(id)}>{label}</button>
+            ))}
+          </div>
+          {groups.length ? (
+            <table className="an-table">
+              <thead><tr><th>{dimension === 'bucket' ? '时长' : dimension === 'style' ? '风格' : dimension === 'hook' ? '钩子' : '题材'}</th><th>条数</th><th>平均播放</th><th>平均互动率</th></tr></thead>
+              <tbody>
+                {groups.map(group => (
+                  <tr key={group.key} className={group.key === groups[0].key ? 'is-best' : ''}>
+                    <td>{group.label}</td><td>{group.count}</td><td>{compact(group.views)}</td><td>{pct(group.engagement)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <p className="an-empty">录入风格、钩子或题材后，这里按互动率排序。</p>}
+        </section>
+      </div>
+
+      <section className="an-panel an-advice">
+        <div className="an-panel__head"><h2>可执行建议</h2><span className="an-hint">按当前数据自动生成</span></div>
+        <ol>{advice.map(line => <li key={line}>{line}</li>)}</ol>
+      </section>
+      <div className="an-tools-head">
+        <strong>采集与工具</strong>
+        <span>可选：从平台自动采集、蒸馏对标频道、记录账号粉丝；日常查看与录入只需上面的作品区。</span>
+      </div>
+
       <section className="an-panel an-collect">
         <div className="an-panel__head"><h2>平台采集</h2><span className="an-hint">只读平台公开数据，不存账号密码；B 站、YouTube 按天算增量，X 只有赞与回复，抖音用本机浏览器渲染页面，小红书需扫码登录后读已渲染笔记页；后两者都没有播放量</span></div>
         <div className="an-daily">
@@ -721,6 +923,7 @@ export default function AnalyticsPage() {
             </div>
           )}
         </div>
+        <h3 className="an-minor-head">单平台采集一次</h3>
         <div className="an-fields">
           <label className="an-field"><span>平台</span>
             <select
@@ -902,203 +1105,6 @@ export default function AnalyticsPage() {
         ) : <p className="an-hint">还没有粉丝数据；上面的入口会把记录写进服务端运营库。</p>}
       </section>
 
-      <section className="an-kpis">
-        <div><span>作品</span><b>{stats.count}</b></div>
-        <div><span>总播放</span><b>{compact(stats.views)}</b></div>
-        <div><span>平均互动率</span><b>{pct(stats.engagement)}</b></div>
-        <div><span>播放中位数</span><b>{compact(Math.round(stats.medianViews))}</b></div>
-      </section>
-
-      {pending.length === 0 && (
-        <section className="an-panel an-stale">
-          <div className="an-panel__head"><h2>待补指标 · 0 条</h2><span className="an-hint">人工确认发布后还没录过播放与互动；点一条直接补录</span></div>
-          <p className="an-hint">目前没有待补的作品。手动录入或 CSV 导入会直接带上指标；这里只收「人工确认发布」后还没补数据的作品。</p>
-        </section>
-      )}
-
-      {pending.length > 0 && (
-        <section className="an-panel an-stale">
-          <div className="an-panel__head"><h2>待补指标 · {pending.length} 条</h2><span className="an-hint">人工确认发布后还没录过播放与互动；点一条直接补录</span></div>
-          <ul className="an-stale__list">
-            {pending.slice(0, 6).map(work => (
-              <li key={work.id}>
-                <button type="button" onClick={() => { setSelected(work.id); editWork(work) }}>
-                  <span className="an-stale__title">{work.title}</span>
-                  <span className="an-stale__meta">{work.publishedAt || '未填发布日期'} 发布 · 还没录过指标</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {pending.length > 6 && <p className="an-hint">还有 {pending.length - 6} 条。</p>}
-        </section>
-      )}
-
-      {stale.length === 0 && (
-        <section className="an-panel an-stale">
-          <div className="an-panel__head"><h2>待回填指标 · 0 条</h2><span className="an-hint">超过 {METRICS_STALE_DAYS} 天未更新；点一条直接补录</span></div>
-          <p className="an-hint">目前没有过期数据。保存指标时会记下更新日期，超过 {METRICS_STALE_DAYS} 天未更新的作品会提醒你回填。</p>
-        </section>
-      )}
-
-      {stale.length > 0 && (
-        <section className="an-panel an-stale">
-          <div className="an-panel__head"><h2>待回填指标 · {stale.length} 条</h2><span className="an-hint">超过 {METRICS_STALE_DAYS} 天未更新；点一条直接补录</span></div>
-          <ul className="an-stale__list">
-            {stale.slice(0, 6).map(({work, days}) => (
-              <li key={work.id}>
-                <button type="button" onClick={() => { setSelected(work.id); editWork(work) }}>
-                  <span className="an-stale__title">{work.title}</span>
-                  <span className="an-stale__meta">{days} 天未更新 · {compact(work.views)} 播放</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {stale.length > 6 && <p className="an-hint">还有 {stale.length - 6} 条，按最久未更新排在最前面。</p>}
-        </section>
-      )}
-
-      {draft && (
-        <section className="an-panel an-form">
-          <h2>{editingId ? '更新作品数据' : '录入作品'}</h2>
-          {origin && <p className="an-origin">来自文案发布：<b>{origin.title}</b>。标题、平台和钩子已填好，补上播放与互动数据即可保存。</p>}
-          <div className="an-fields">
-            {field('标题', 'title')}
-            <label className="an-field"><span>平台</span>
-              <select value={draft.platform} onChange={event => setDraft({...draft, platform: event.target.value})}>
-                {PLATFORMS.map(platform => <option key={platform} value={platform}>{platform}</option>)}
-              </select>
-            </label>
-            {field('发布日期', 'publishedAt', 'date')}
-            {field('平台作品 ID（可选）', 'platformWorkId')}
-            {field('时长（秒）', 'durationSec', 'number')}
-            {field('风格', 'style')}
-            {field('开头钩子', 'hook')}
-            {field('题材', 'topic')}
-            {field('播放', 'views', 'number')}
-            {field('点赞', 'likes', 'number')}
-            {field('评论', 'comments', 'number')}
-            {field('转发', 'shares', 'number')}
-            {field('收藏', 'saves', 'number')}
-            {field('涨粉', 'follows', 'number')}
-          </div>
-          <p className="an-hint">「平台作品 ID」留空时服务端只能按标题兜底去重，同一天同标题的作品会被合并成一条；从平台后台复制作品 ID 填进来最稳。</p>
-          <div className="an-form__actions">
-            <button type="button" className="an-btn an-btn--primary" onClick={save}>保存</button>
-            <button type="button" className="an-btn" onClick={() => { setDraft(null); setEditingId(''); setOrigin(null) }}>取消</button>
-          </div>
-        </section>
-      )}
-
-      <div className="an-grid">
-        <section className="an-panel">
-          <div className="an-panel__head"><h2>作品</h2><span className="an-hint">{sourceHint}</span>{works.length > 0 && <button type="button" className="an-link" onClick={exportCsv}>导出 CSV</button>}</div>
-          {!works.length && <p className="an-empty">还没有作品。点「录入作品」，或导入一份带「标题,播放,点赞…」表头的 CSV。</p>}
-          {works.length > 0 && (
-            <ul className="an-list">
-              {works.map(work => (
-                <li key={work.id}>
-                  <button type="button" className={work.id === selected ? 'is-on' : ''} onClick={() => setSelected(work.id)}>
-                    <span className="an-list__title">{work.title}</span>
-                    <span className="an-list__meta">{work.publishedAt || '未填日期'} · {work.platform} · {work.durationSec}s</span>
-                  </button>
-                  <span className="an-list__num">{compact(work.views)}<small>播放</small></span>
-                  <span className="an-list__num">{pct(metricsOf(work).engagement)}<small>互动</small></span>
-                  {localIds.has(work.id)
-                    ? <button type="button" className="an-del" onClick={() => remove(work.id)} aria-label={`删除 ${work.title}`}>删除</button>
-                    : <span className="an-hint">服务端</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="an-panel">
-          <div className="an-panel__head"><h2>{current ? '单条面板' : '总览'}</h2></div>
-          {!current && <p className="an-empty">选一条作品看它的指标、内容维度和可执行建议。</p>}
-          {current && (
-            <>
-              <h3 className="an-work-title">{current.title}</h3>
-              <div className="an-metrics">
-                <div><b>{compact(current.views)}</b><span>播放</span></div>
-                <div><b>{compact(current.likes)}</b><span>点赞</span></div>
-                <div><b>{compact(current.comments)}</b><span>评论</span></div>
-                <div><b>{compact(current.shares)}</b><span>转发</span></div>
-                <div><b>{compact(current.saves)}</b><span>收藏</span></div>
-                <div><b>{compact(current.follows)}</b><span>涨粉</span></div>
-              </div>
-              <dl className="an-facts">
-                <div><dt>互动率</dt><dd>{pct(metricsOf(current).engagement)}</dd></div>
-                <div><dt>涨粉率</dt><dd>{pct(metricsOf(current).followRate)}</dd></div>
-                <div><dt>时长</dt><dd>{current.durationSec}s · {metricsOf(current).bucket}</dd></div>
-                <div><dt>风格</dt><dd>{current.style || '未标注'}</dd></div>
-                <div><dt>钩子</dt><dd>{current.hook || '未标注'}</dd></div>
-                <div><dt>题材</dt><dd>{current.topic || '未标注'}</dd></div>
-                {current.metricsCapturedAt && <div><dt>数据更新于</dt><dd>{current.metricsCapturedAt.slice(0, 10)} · {sourceLabel(current.metricsSource)}</dd></div>}
-                {(current.extra?.spanDays ?? 1) > 1 && <div><dt>增量口径</dt><dd>{current.extra?.spanDays} 天区间增量（漏采后补采），不是当天新增</dd></div>}
-              </dl>
-              <div className="an-actions">
-                <button type="button" className="an-btn" onClick={() => editWork(current)}>更新数据</button>
-                <button type="button" className="an-btn an-btn--primary" onClick={() => nextRound(current)}>用这条结论出选题</button>
-                <button type="button" className="an-btn" onClick={() => openMemory(current)}>沉淀为画像记忆</button>
-                <span className="an-hint">把这条的题材和平台带回智能选题，直接生成下一批。</span>
-              </div>
-              {memoryOpen && (
-                <div className="an-memory">
-                  <label className="an-field">
-                    <span>沉淀到画像</span>
-                    <select value={memoryProfileId} onChange={event => setMemoryProfileId(event.target.value)}>
-                      {operations.state.profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.displayName}（{profile.platform}）</option>)}
-                    </select>
-                  </label>
-                  <label className="an-field">
-                    <span>记忆内容（会记下写入时间和关联作品，完全相同的内容不会重复）</span>
-                    <textarea rows={3} value={memoryText} onChange={event => setMemoryText(event.target.value)} />
-                  </label>
-                  <div className="an-form__actions">
-                    <button type="button" className="an-btn an-btn--primary" onClick={confirmMemory}>确认沉淀</button>
-                    <button type="button" className="an-btn" onClick={() => setMemoryOpen(false)}>取消</button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </section>
-      </div>
-
-      <div className="an-grid">
-        <section className="an-panel">
-          <div className="an-panel__head"><h2>跨作品对比</h2><span className="an-hint">按播放排序，最多 8 条</span></div>
-          {works.length ? <BarChart works={works} /> : <p className="an-empty">录入后显示对比。</p>}
-          <h2 className="an-sub">发布趋势</h2>
-          <TrendChart works={works} />
-        </section>
-
-        <section className="an-panel">
-          <div className="an-panel__head"><h2>内容归因</h2></div>
-          <div className="an-tabs" role="group" aria-label="归因维度">
-            {([['style', '风格'], ['hook', '钩子'], ['topic', '题材'], ['bucket', '时长']] as const).map(([id, label]) => (
-              <button key={id} type="button" aria-pressed={dimension === id} onClick={() => setDimension(id)}>{label}</button>
-            ))}
-          </div>
-          {groups.length ? (
-            <table className="an-table">
-              <thead><tr><th>{dimension === 'bucket' ? '时长' : dimension === 'style' ? '风格' : dimension === 'hook' ? '钩子' : '题材'}</th><th>条数</th><th>平均播放</th><th>平均互动率</th></tr></thead>
-              <tbody>
-                {groups.map(group => (
-                  <tr key={group.key} className={group.key === groups[0].key ? 'is-best' : ''}>
-                    <td>{group.label}</td><td>{group.count}</td><td>{compact(group.views)}</td><td>{pct(group.engagement)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : <p className="an-empty">录入风格、钩子或题材后，这里按互动率排序。</p>}
-        </section>
-      </div>
-
-      <section className="an-panel an-advice">
-        <div className="an-panel__head"><h2>可执行建议</h2><span className="an-hint">按当前数据自动生成</span></div>
-        <ol>{advice.map(line => <li key={line}>{line}</li>)}</ol>
-      </section>
       </>}
       </div>
     </main>
