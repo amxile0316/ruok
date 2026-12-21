@@ -1,0 +1,89 @@
+/* 平台下拉选择：触发按钮沿用各页面字段尺寸，浮层统一使用主题弹层色。 */
+.platform-select { position: relative; display: block; width: 100%; min-width: 0; }
+.platform-select__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 9px 11px;
+  border: 1px solid var(--ruok-line-2);
+  border-radius: var(--rk-r-2, 6px);
+  background: var(--an-field, transparent);
+  color: var(--ruok-ink);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--rk-dur-2, 180ms) var(--rk-ease, ease), background-color var(--rk-dur-2, 180ms) var(--rk-ease, ease), box-shadow var(--rk-dur-2, 180ms) var(--rk-ease, ease);
+}
+.platform-select__trigger:hover:not(:disabled) { border-color: color-mix(in srgb, var(--ruok-accent) 48%, var(--ruok-line-2)); }
+.platform-select__trigger:focus-visible { outline: none; border-color: var(--ruok-accent); box-shadow: var(--rk-focus-ring, 0 0 0 3px var(--ruok-accent-soft)); }
+.platform-select__trigger:disabled { opacity: .55; cursor: not-allowed; }
+.platform-select__value { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.platform-select__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.platform-select__chevron { flex: none; color: var(--ruok-muted); transition: transform var(--rk-dur-2, 180ms) var(--rk-ease, ease); }
+.platform-select__trigger[aria-expanded="true"] .platform-select__chevron { transform: rotate(180deg); }
+.platform-select__icon-slot { display: inline-block; flex: none; width: 15px; height: 15px; }
+
+/* 字段标签里的 span 有统一排版规则，触发按钮内的徽标与文字需要还原成行内布局。 */
+.publish-field .platform-select__trigger span,
+.an-field .platform-select__trigger span,
+.bd-platform .platform-select__trigger span {
+  margin-bottom: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: normal;
+  color: inherit;
+}
+.platform-select__trigger .brand-icon { display: inline-grid; margin-bottom: 0; }
+.platform-select__trigger .platform-select__value { display: flex; margin-bottom: 0; }
+
+/* 各页面字段继承原有输入框的密度与底色。 */
+.publish-field .platform-select__trigger { min-height: 38px; padding: 10px 13px; background: var(--pub-field); font-size: 13.5px; line-height: 1.7; }
+.crm-page .platform-select__trigger { background: var(--crm-field); border-color: var(--crm-line-2); padding: 9px 11px; font-size: 12.5px; line-height: 1.6; }
+.an-field .platform-select__trigger { min-height: 36px; padding: 9px 11px; background: var(--an-field); font-size: 13px; }
+.bd-platform .platform-select { width: auto; min-width: 108px; }
+.bd-platform .platform-select__trigger { width: auto; height: 30px; min-height: 30px; padding: 0 8px; gap: 6px; font-size: 12px; }
+.bd-platform .platform-select__value { gap: 6px; }
+
+.platform-select__menu {
+  position: fixed;
+  z-index: 4000;
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--rk-r-3, 10px);
+  background: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
+  box-shadow: 0 14px 34px rgb(0 0 0 / .32);
+}
+.platform-select__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: var(--rk-r-2, 6px);
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.platform-select__option:hover,
+.platform-select__option[aria-selected="true"] { background: var(--ruok-accent-soft); color: var(--ruok-ink); }
+.platform-select__option[aria-selected="true"] { font-weight: 600; }
+.platform-select__option .brand-icon { display: inline-grid; }
+.platform-select__check { flex: none; margin-left: auto; color: var(--ruok-accent); opacity: 0; }
+.platform-select__option[aria-selected="true"] .platform-select__check { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .platform-select__trigger, .platform-select__chevron { transition: none; } }

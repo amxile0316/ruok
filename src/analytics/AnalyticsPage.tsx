@@ -6,6 +6,7 @@ import {takeAnalyticsHandoff,topicsHandoffFromWork,writeTopicsHandoff,type Analy
 import {useOperations} from '@/operations/useOperations.ts'
 import {appendProfileMemory} from '@/operations/model.ts'
 import {PageHeader, PageHeaderLink} from '@/workspace/PageHeader'
+import PlatformSelect from '@/workspace/PlatformSelect'
 import BoardPanel from './BoardPanel.tsx'
 import {collectPlatformName,describeCollectConfig,describeDailyRun,describeStoredOutcome,loadDailyCollectConfigs,loadDailyCollectLastRun,mergeDailyOutcomes,removeDailyCollectConfig,runDailyCollect,saveDailyCollectConfig,saveDailyCollectLastRun,summarizeDailyCollect,type DailyCollectConfig,type DailyCollectOutcome,type StoredDailyRun} from './daily-collect.ts'
 import {loadDistillInput,saveDistillInput,saveDistillResult} from './distill-store.ts'
@@ -652,9 +653,7 @@ export default function AnalyticsPage() {
           <div className="an-fields">
             {field('标题', 'title')}
             <label className="an-field"><span>平台</span>
-              <select value={draft.platform} onChange={event => setDraft({...draft, platform: event.target.value})}>
-                {PLATFORMS.map(platform => <option key={platform} value={platform}>{platform}</option>)}
-              </select>
+              <PlatformSelect value={draft.platform} onChange={value => setDraft({...draft, platform: value})} options={PLATFORMS.map(platform => ({ value: platform, label: platform }))} ariaLabel="平台" />
             </label>
             {field('发布日期', 'publishedAt', 'date')}
             {field('平台作品 ID（可选）', 'platformWorkId')}
@@ -865,9 +864,7 @@ export default function AnalyticsPage() {
             <div className="an-daily__editor">
               <div className="an-fields">
                 <label className="an-field"><span>平台</span>
-                  <select value={dailyEdit.platform} onChange={event => switchDailyEditPlatform(event.target.value as DailyCollectConfig['platform'])}>
-                    {COLLECT_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-                  </select>
+                  <PlatformSelect value={dailyEdit.platform} onChange={value => switchDailyEditPlatform(value as DailyCollectConfig['platform'])} options={COLLECT_PLATFORMS.map(item => ({ value: item.id, label: item.label }))} ariaLabel="每日采集平台" />
                 </label>
                 <label className="an-field"><span>{dailyEdit.platform === 'douyin' ? '主页链接或 sec_uid（可选）' : dailyEdit.platform === 'youtube' ? '频道链接 / @handle / 频道 ID（可选）' : '账号 UID（B 站可选）'}</span>
                   <input
@@ -926,12 +923,7 @@ export default function AnalyticsPage() {
         <h3 className="an-minor-head">单平台采集一次</h3>
         <div className="an-fields">
           <label className="an-field"><span>平台</span>
-            <select
-              value={collectDraft.platform}
-              onChange={event => switchCollectPlatform(event.target.value as typeof collectDraft.platform)}
-            >
-              {COLLECT_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-            </select>
+            <PlatformSelect value={collectDraft.platform} onChange={value => switchCollectPlatform(value as typeof collectDraft.platform)} options={COLLECT_PLATFORMS.map(item => ({ value: item.id, label: item.label }))} ariaLabel="平台采集" />
           </label>
           <label className="an-field"><span>{collectDraft.platform === 'douyin' ? '主页链接或 sec_uid（可选）' : collectDraft.platform === 'youtube' ? '频道链接 / @handle / 频道 ID（可选）' : '账号 UID（B 站可选）'}</span>
             <input
@@ -1082,9 +1074,7 @@ export default function AnalyticsPage() {
             <input type="date" value={followerDraft.day} onChange={event => setFollowerDraft({...followerDraft, day: event.target.value})} />
           </label>
           <label className="an-field"><span>平台</span>
-            <select value={followerDraft.platform} onChange={event => setFollowerDraft({...followerDraft, platform: event.target.value})}>
-              {PLATFORMS.map(platform => <option key={platform} value={platform}>{platform}</option>)}
-            </select>
+            <PlatformSelect value={followerDraft.platform} onChange={value => setFollowerDraft({...followerDraft, platform: value})} options={PLATFORMS.map(platform => ({ value: platform, label: platform }))} ariaLabel="账号粉丝平台" />
           </label>
           <label className="an-field"><span>粉丝总数</span>
             <input type="number" min={0} value={followerDraft.total} onChange={event => setFollowerDraft({...followerDraft, total: event.target.value})} />

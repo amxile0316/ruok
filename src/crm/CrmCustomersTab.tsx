@@ -22,6 +22,7 @@ import type { CrmModelStatus } from './crm-client.ts'
 import { fmtTime } from './crm-format.ts'
 import type { CrmFlash, CrmMutate } from './crm-format.ts'
 import BrandIcon from '@/workspace/BrandIcon'
+import PlatformSelect from '@/workspace/PlatformSelect'
 
 type Props = {
   state: CrmState
@@ -124,12 +125,7 @@ export default function CrmCustomersTab({
               </label>
               <label className="crm-field">
                 <span>平台</span>
-                <div className="crm-select-wrap">
-                  <BrandIcon id={addForm.platform} size={15} className="crm-select-wrap__icon" />
-                  <select value={addForm.platform} onChange={event => setAddForm({ ...addForm, platform: event.target.value as CrmPlatform })}>
-                    {CRM_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                  </select>
-                </div>
+                <PlatformSelect value={addForm.platform} onChange={value => setAddForm({ ...addForm, platform: value as CrmPlatform })} options={CRM_PLATFORMS.map(item => ({ value: item.id, label: item.name }))} ariaLabel="客户平台" />
               </label>
               <label className="crm-field">
                 <span>来源类型</span>
@@ -174,13 +170,7 @@ export default function CrmCustomersTab({
             )}
           </div>
           <div className="crm-toolbar__filters">
-            <div className="crm-select-wrap">
-              {filter.platform ? <BrandIcon id={filter.platform} size={15} className="crm-select-wrap__icon" /> : null}
-              <select value={filter.platform ?? ''} onChange={event => setFilter({ ...filter, platform: event.target.value as CrmPlatform | '' })} aria-label="按平台筛选">
-                <option value="">全部平台</option>
-                {CRM_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
-            </div>
+            <PlatformSelect value={filter.platform ?? ''} onChange={value => setFilter({ ...filter, platform: value as CrmPlatform | '' })} options={[{ value: '', label: '全部平台', iconId: 'all' }, ...CRM_PLATFORMS.map(item => ({ value: item.id, label: item.name }))]} ariaLabel="按平台筛选" />
             <select value={filter.stage ?? ''} onChange={event => setFilter({ ...filter, stage: event.target.value as CrmStage | '' })} aria-label="按阶段筛选">
               <option value="">全部阶段</option>
               {CRM_STAGES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}

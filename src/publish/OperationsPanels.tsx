@@ -24,6 +24,7 @@ import {AssetRow} from './AssetRow.tsx'
 import {assetExists} from './assets.ts'
 import {PLATFORM_GUIDANCE, guidanceWarnings, textLength} from './platforms.ts'
 import {AiToEarnConnectionPanel, AiToEarnPublishPanel, useAiToEarn} from './AiToEarnPanels.tsx'
+import PlatformSelect from '@/workspace/PlatformSelect'
 
 type Commit = (updater: OperationsUpdater) => OperationsCommitResult
 type CommonProps = {commit: Commit; notify: (message: string) => void}
@@ -539,7 +540,7 @@ export function ProfileManager({profiles, commit, notify}: CommonProps & {profil
         {form && (
           <>
             <div className="publish-profile-fields">
-              <label className="publish-field"><span>平台</span><select value={form.platform} onChange={event => setForm({...form, platform: event.target.value as PublishPlatform})}>{PUBLISH_PLATFORMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+              <label className="publish-field"><span>平台</span><PlatformSelect value={form.platform} onChange={value => setForm({...form, platform: value as PublishPlatform})} options={PUBLISH_PLATFORMS.map(item => ({ value: item.id, label: item.name }))} ariaLabel="平台" /></label>
               <label className="publish-field"><span>显示名（必填）</span><input required value={form.displayName} onChange={event => setForm({...form, displayName: event.target.value})} /></label>
               <label className="publish-field publish-field--wide"><span>定位</span><textarea className="publish-profile-textarea" value={form.positioning} onChange={event => setForm({...form, positioning: event.target.value})} /></label>
               <label className="publish-field publish-field--wide"><span>目标受众</span><textarea className="publish-profile-textarea" value={form.targetAudience} onChange={event => setForm({...form, targetAudience: event.target.value})} /></label>

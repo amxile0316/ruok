@@ -5,6 +5,7 @@ import {PLATFORMS} from './model.ts'
 import {fetchBoard,type Board,type BoardPlatform,type BoardTrendPoint,type BoardWork} from './metrics-client.ts'
 import type {DailyCollectConfig} from './daily-collect.ts'
 import {explainBoardError} from './board-error.ts'
+import PlatformSelect from '@/workspace/PlatformSelect'
 
 /** 与运营分析页同一套口径：超过 1 万折成「1.2 万」，其余走千分位；null 一律显示「—」。 */
 const pct = (value: number | null) => (value === null ? '—' : `${(value * 100).toFixed(1)}%`)
@@ -216,10 +217,7 @@ export default function BoardPanel({dailyConfigs = [], dailyRunning = false, onQ
             </div>
             <label className="an-field bd-platform">
               <span>平台</span>
-              <select value={platform} onChange={event => setPlatform(event.target.value)}>
-                <option value="">全部平台</option>
-                {PLATFORMS.map(name => <option key={name} value={name}>{name}</option>)}
-              </select>
+              <PlatformSelect value={platform} onChange={setPlatform} options={[{ value: '', label: '全部平台', iconId: 'all' }, ...PLATFORMS.map(name => ({ value: name, label: name }))]} ariaLabel="按平台筛选" />
             </label>
           </div>
         </div>
