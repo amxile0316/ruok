@@ -384,44 +384,44 @@ html[data-ui-theme] .export-dialog .export-header .export-notice { color: var(--
 .export-mode-summary h3 { margin: 0 0 12px; font-size: 22px; color: var(--text-primary, #e7eeea); }
 
 /* Export surfaces inherit the selected workspace theme, including nested panels. */
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-backdrop {
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-backdrop {
   background:color-mix(in srgb,var(--ui-ink) 24%,transparent);backdrop-filter:blur(12px);
 }
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-dialog {
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog {
   --export-error:var(--ruok-warning);--export-error-bg:color-mix(in srgb,var(--ruok-warning) 12%,transparent);
   color:var(--ui-ink);
 }
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-dialog :is(.export-progress,.export-content,.export-header,.export-footer,.export-presets) {
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-progress,.export-content,.export-header,.export-footer,.export-presets) {
   background:transparent;color:var(--ui-ink);border-color:var(--ui-line);
 }
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-dialog :is(h2,h3,.export-progress__number,.export-progress__timing strong) {color:var(--ui-ink);}
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-dialog :is(p,small,.export-progress>header span,.export-section-title>span) {color:var(--ui-muted);}
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-progress__track {background:color-mix(in srgb,var(--ui-ink) 16%,transparent);}
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-progress__track i {background:var(--studio-accent);}
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-progress :is(.export-progress__timing,.export-progress__icon) {
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(h2,h3,.export-progress__number,.export-progress__timing strong) {color:var(--ui-ink);}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(p,small,.export-progress>header span,.export-section-title>span) {color:var(--ui-muted);}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-progress__track {background:color-mix(in srgb,var(--ui-ink) 16%,transparent);}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-progress__track i {background:var(--studio-accent);}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-progress :is(.export-progress__timing,.export-progress__icon) {
   background:var(--ui-field);border-color:var(--ui-line);color:var(--studio-accent);box-shadow:inset 0 1px 0 #ffffff70;
 }
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-progress .export-progress__icon.is-failed {
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-progress .export-progress__icon.is-failed {
   color:var(--export-error);background:var(--export-error-bg);border-color:color-mix(in srgb,var(--export-error) 30%,transparent);
 }
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-progress__error {
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-progress__error {
   grid-column:1/-1;color:var(--export-error);background:var(--export-error-bg);border-color:color-mix(in srgb,var(--export-error) 30%,transparent);line-height:1.6;
 }
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-progress>ul {
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-progress>ul {
   color:var(--ui-ink);background:var(--ui-field);border-color:var(--ui-line);
 }
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-dialog :is(.export-secondary,.export-progress>header>button) {
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-secondary,.export-header>button,.export-progress>header>button,.export-path-row button) {
   color:var(--ui-ink);background:var(--ui-field);border-color:var(--ui-line);
 }
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-dialog .export-primary {
-  color:#fffaf1;background:var(--studio-accent);border-color:var(--studio-accent);
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-primary {
+  color:var(--ruok-accent-ink);background:var(--studio-accent);border-color:var(--studio-accent);
 }
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-dialog button:not(:disabled):hover {filter:brightness(1.04);}
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-dialog button:focus-visible {outline:2px solid var(--studio-accent);outline-offset:3px;}
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-dialog :is(.export-presets>button.is-active,.export-resolution button[aria-pressed=true]) {
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog button:not(:disabled):hover {filter:brightness(1.04);}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog button:focus-visible {outline:2px solid var(--studio-accent);outline-offset:3px;}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-presets>button.is-active,.export-resolution button[aria-pressed=true]) {
   background:var(--ui-mint);color:var(--ui-ink);border-color:var(--studio-accent);
 }
-html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-dialog :is(.export-presets>button.is-active>svg,.export-footer>div>svg) {background:var(--ui-field);color:var(--studio-accent);}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-presets>button.is-active>svg,.export-footer>div>svg) {background:var(--ui-field);color:var(--studio-accent);}
 @media(prefers-reduced-motion:reduce){.export-progress__track i{transition:none}.export-progress .is-spinning{animation:none}}
 
 
@@ -432,3 +432,81 @@ html:is([data-ui-theme=warm],[data-ui-theme=frost]) .export-dialog :is(.export-p
 
 html[data-ui-theme] .export-dialog :is([role="alert"],.export-progress__icon.is-failed) {color:var(--ruok-warning);}
 html[data-ui-theme] .export-dialog .export-progress__icon.is-failed {border-color:var(--ruok-warning);background:color-mix(in srgb,var(--ruok-warning) 12%,transparent);}
+
+/* 预设列表、分组卡片、路径输入与开关也跟随主题令牌，避免浅色/烟褐下残留深蓝卡片。 */
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-header>div>span,.export-section-title>span,.export-presets>button>svg:first-child,.export-presets>button.is-active>svg:last-child,.export-custom-state,.export-reveal) {
+  color:var(--studio-accent);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-presets>button>svg:first-child,.export-section-title>span,.export-jianying>div>svg,.export-footer>div>svg) {
+  background:var(--ui-field);border-color:var(--ui-line);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-presets>button.is-active>svg:first-child {
+  color:var(--ruok-accent-ink);background:var(--studio-accent);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-presets>button b,.export-section-title b,.export-group label b,.export-group label.is-selected b,.export-jianying b,.export-footer b) {
+  color:var(--ui-ink);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-presets>span,.export-presets>button small,.export-group>header p,.export-jianying>div small,.export-footer>div small,.export-progress__number small,.export-folder-row label,.export-format-grid label,.export-reveal) {
+  color:var(--ui-muted);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-path-row input,.export-folder-row input,.export-folder-row select,.export-format-grid select) {
+  color:var(--ui-ink);background:var(--ui-field);border-color:var(--ui-line);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-path-row input:focus,.export-folder-row input:focus,.export-folder-row select:focus,.export-format-grid select:focus) {
+  border-color:var(--studio-accent);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-group,.export-progress__timing) {
+  border-color:var(--ui-line);background:var(--ui-field);color:var(--ui-ink);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-group label {
+  border-color:var(--ui-line);background:color-mix(in srgb,var(--ui-ink) 4%,transparent);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-group label>i {
+  border-color:var(--ui-line);background:var(--ui-field);color:transparent;
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-group label.is-selected {
+  border-color:var(--studio-accent);background:color-mix(in srgb,var(--studio-accent) 14%,var(--ui-field));
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-group label.is-selected>i {
+  border-color:var(--studio-accent);color:var(--ruok-accent-ink);background:var(--studio-accent);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-jianying {
+  border-color:var(--ui-line)!important;background:var(--ui-field);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-jianying.is-ready {
+  border-color:var(--studio-accent)!important;background:color-mix(in srgb,var(--studio-accent) 12%,var(--ui-field));
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-jianying.is-ready>div>svg {
+  color:var(--studio-accent);background:color-mix(in srgb,var(--studio-accent) 18%,transparent);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-jianying>label {
+  background:color-mix(in srgb,var(--ui-ink) 18%,transparent);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-jianying>label:has(input:checked) {
+  background:var(--studio-accent);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-jianying>label i {
+  background:var(--ui-ink);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-jianying>label:has(input:checked) i {
+  background:var(--ruok-accent-ink);
+}
+html:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-reveal input {
+  accent-color:var(--studio-accent);
+}
+/* 通用按钮规则会以更高优先级覆盖主按钮与选中卡片，这里用双类前缀压回主题强调色。 */
+html.workspace-glass.workspace-glass:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-secondary,.export-header>button,.export-progress>header>button,.export-path-row button) {
+  color:var(--ui-ink);background:var(--ui-field);border-color:var(--ui-line);
+}
+html.workspace-glass.workspace-glass:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog button.export-primary {
+  color:var(--ruok-accent-ink);background:var(--studio-accent);border-color:var(--studio-accent);
+}
+html.workspace-glass.workspace-glass:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog button.export-primary:hover:not(:disabled) {
+  color:var(--ruok-accent-ink);background:color-mix(in srgb,var(--studio-accent) 88%,#fff);border-color:var(--studio-accent);
+}
+html.workspace-glass.workspace-glass:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog :is(.export-presets>button.is-active,.export-resolution button[aria-pressed=true]) {
+  background:color-mix(in srgb,var(--studio-accent) 16%,var(--ui-field));color:var(--ui-ink);border-color:var(--studio-accent);
+}
+html.workspace-glass.workspace-glass:is([data-ui-theme=warm],[data-ui-theme=frost],[data-ui-theme=umbra]) .export-dialog .export-presets>button.is-active b {
+  color:var(--ui-ink);
+}

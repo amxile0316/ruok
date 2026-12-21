@@ -5,7 +5,7 @@
 .standard-about-brand p{margin:3px 0 0;color:var(--ui-muted,#8ba39b)}
 .system-settings{width:min(1080px,calc(100vw - 40px));max-width:none!important;height:min(820px,90dvh);padding:0;gap:0;display:flex;flex-direction:column;background:hsl(var(--background));color:hsl(var(--foreground));border-color:hsl(var(--border));overflow:hidden}
 .system-settings>header,.system-settings>footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 24px;flex-shrink:0}
-.system-settings>header{border-bottom:1px solid hsl(var(--border))}.system-settings>footer{border-top:1px solid hsl(var(--border));font-size:12px}.system-settings>footer>span{margin-right:auto;color:var(--ui-muted,#a0a7b2)}
+.system-settings>header{border-bottom:1px solid hsl(var(--border))}.system-settings>header h1{margin:0;font-size:19px;font-weight:600}.system-settings>footer{border-top:1px solid hsl(var(--border));font-size:12px}.system-settings>footer>span{margin-right:auto;color:var(--ui-muted,#a0a7b2)}
 .system-settings-layout{display:flex;flex:1;min-height:0}.system-settings nav{width:185px;flex-shrink:0;border-right:1px solid hsl(var(--border));padding:15px 10px;overflow:auto}.system-settings nav button{display:block;width:100%;text-align:left;border-color:transparent;background:transparent;padding:11px 12px;margin:2px 0}.system-settings nav button[aria-current]{background:hsl(var(--accent));font-weight:600}
 .system-settings main{flex:1;min-width:0;overflow:auto;padding:24px 28px}.system-settings h2{font-size:19px;font-weight:600;margin-bottom:12px}.system-settings h3,.system-settings legend{font-size:14px;font-weight:600;margin-bottom:10px}.system-settings p{font-size:12px;line-height:1.8;color:var(--ui-muted,#a0a7b2);overflow-wrap:anywhere;margin:8px 0}.system-settings section,.system-settings fieldset{margin:0 0 22px;padding:0 0 20px;border:0;border-bottom:1px solid hsl(var(--border))}
 .system-settings button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid hsl(var(--border));background:hsl(var(--secondary));color:inherit;border-radius:6px;padding:7px 11px;font-size:12px;cursor:pointer}.system-settings button+button{margin-left:6px}.system-settings nav button+button{margin-left:0}.system-settings button:disabled{opacity:.45;cursor:default}.system-settings button:hover:not(:disabled){filter:brightness(1.08)}.system-settings button:focus-visible,.system-settings input:focus-visible,.system-settings select:focus-visible{outline:2px solid hsl(var(--ring));outline-offset:2px}
@@ -47,6 +47,20 @@ html.workspace-glass .system-settings .agent-module-head { color: var(--rk-muted
 html.workspace-glass .system-settings .agent-module-row { border-top-color: var(--rk-line); }
 html.workspace-glass .system-settings .agent-module-row small { color: var(--rk-muted); }
 html.workspace-glass .system-settings .agent-picker { background: var(--rk-surface-4); color: var(--rk-ink); border-color: var(--rk-line-strong); }
+/* 连通测试与测试结果使用主题强调色/危险色，不再固定薄荷绿。 */
+html.workspace-glass .system-settings :is(.agent-cli-controls .agent-test-button, .agent-connectivity > button) {
+  background: var(--studio-accent);
+  color: var(--ruok-accent-ink);
+  border-color: var(--studio-accent);
+}
+html.workspace-glass .system-settings .agent-cli-status { color: var(--rk-muted); }
+html.workspace-glass .system-settings .agent-cli-status svg { color: var(--rk-accent); }
+html.workspace-glass .system-settings .agent-module-check { color: var(--rk-faint); }
+html.workspace-glass .system-settings .agent-module-check.is-passed { color: var(--rk-accent-hi); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--rk-accent) 36%, transparent)); }
+html.workspace-glass .system-settings .agent-module-check.is-failed { color: var(--ruok-danger); }
+html.workspace-glass .system-settings .agent-connection-result { border-bottom-color: var(--rk-line); }
+html.workspace-glass .system-settings .agent-connection-result span { color: var(--rk-muted); }
+html.workspace-glass .system-settings .agent-connection-result small { color: var(--ruok-danger); }
 @media (prefers-reduced-motion: reduce) {
   html.workspace-glass .system-settings .ui-theme-switch button, .system-settings nav button { transition: none; }
 }

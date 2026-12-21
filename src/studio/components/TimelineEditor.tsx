@@ -593,12 +593,12 @@ export function TimelineEditor({
   return (
     <section className={`timeline-shell timeline-shell--${displayMode} ${hasCardTracks?'has-card-actions':''} ${pendingCut ? "has-cut-range" : ""}`}>
       <div className="timeline-toolbar">
-        <ToolbarHint title="撤销" shortcut="⌘Z">
+        <ToolbarHint title="撤销" shortcut="Ctrl+Z">
           <button onClick={onUndo} aria-label="撤销">
             <Undo2 />
           </button>
         </ToolbarHint>
-        <ToolbarHint title="重做" shortcut="⇧⌘Z">
+        <ToolbarHint title="重做" shortcut="Ctrl+Shift+Z">
           <button onClick={onRedo} aria-label="重做">
             <Redo2 />
           </button>

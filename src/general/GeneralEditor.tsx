@@ -483,7 +483,7 @@ export function GeneralEditor({ project, version, style, chat, onAsk, onRedoSegm
       <Wand2 aria-hidden />让 Codex 重做 · {layers.segments[segmentAt].name || `第 ${segmentAt + 1} 段`}
     </button>}
     {edited && <span className="ge-tl-saved" role="status">{saving ? '正在保存…' : '改动已保存'}</span>}
-    {edited && <button type="button" title="撤销（⌘Z）" onClick={undo}><RotateCcw aria-hidden />撤销</button>}
+    {edited && <button type="button" title="撤销（Ctrl+Z）" onClick={undo}><RotateCcw aria-hidden />撤销</button>}
   </div>
 
   return <div className="studio-editor ge-editor" style={{ '--editor-top-height': '100vh', '--timeline-min-height': `${minimum}px` } as CSSProperties}>

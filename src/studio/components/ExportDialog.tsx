@@ -129,7 +129,7 @@ function ProgressView({
           {retrying ? <LoaderCircle className="is-spinning" /> : <Play />} {retrying ? "正在处理…" : reuseSnapshot ? "继续导出" : "重试导出"}
         </button>}
         {done && onPublish ? <button type="button" className="export-secondary" onClick={onPublish}><Send /> 去发布</button> : null}
-        {done ? <button type="button" className="export-primary" onClick={onReveal}><FolderOpen /> 在访达中显示</button> : null}
+        {done ? <button type="button" className="export-primary" onClick={onReveal}><FolderOpen /> 在资源管理器中显示</button> : null}
       </footer>
     </section>
   );

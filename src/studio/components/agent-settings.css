@@ -13,7 +13,7 @@
 .agent-cli-controls { display:flex;gap:10px; }
 .agent-cli-controls input { min-width:0;flex:1;font-family:ui-monospace,monospace;font-size:12px; }
 .agent-settings-dialog input,.agent-settings-dialog select { background:#12161b;color:#e3e6eb;border:1px solid #454b55;border-radius:6px;min-height:38px;padding:8px 11px; }
-.agent-settings-dialog input:focus,.agent-settings-dialog select:focus { outline:2px solid #6fbfa2;outline-offset:2px; }
+.agent-settings-dialog input:focus,.agent-settings-dialog select:focus { outline:2px solid var(--rk-accent,var(--ruok-accent,#6fbfa2));outline-offset:2px; }
 .agent-cli-controls button,.agent-settings-footer button { display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 12px;border:1px solid #474e58;border-radius:6px;background:#313741;font-size:12px;white-space:nowrap; }
 .agent-cli-status { display:flex;align-items:center;gap:7px;margin-top:11px;color:#91b9a9;font-size:12px;min-height:18px; }
 .agent-model-section-heading { display:flex;align-items:baseline;gap:18px;margin-bottom:13px; }
