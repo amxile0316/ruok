@@ -272,7 +272,7 @@ export class AiToEarnMcpClient {
       params: {
         protocolVersion: DEFAULT_PROTOCOL_VERSION,
         capabilities: {},
-        clientInfo: {name: 'ruok', version: '2.6.5'},
+        clientInfo: {name: 'ruok', version: '2.7.0'},
       },
     }, true) as {protocolVersion?: string} | null;
     if (result?.protocolVersion) this.protocolVersion = result.protocolVersion;
