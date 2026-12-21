@@ -17,6 +17,16 @@ html[data-ui-theme=warm] .pro-flow{
   --scrim:#8e8e8e99;--glass:blur(22px) saturate(.9);
   --page:radial-gradient(ellipse at 12% 12%,#e4e4e4b3,transparent 65%),radial-gradient(ellipse at 84% 80%,#b0b0b04f,transparent 68%),#cfcfcf;
 }
+html[data-ui-theme=umbra] .pro-flow{
+  --ink:#f2ece2;--ink2:#ded6ca;--muted:#cfc6b8;--faint:#beb5a7;
+  --line:#f2ece226;--line2:#f2ece233;
+  --slab:linear-gradient(155deg,#6b645cf5 0%,#625c55f2 52%,#57524ceb 100%);--slab-line:#f2ece226;--slab-hi:#f2ece233;--slab-shadow:0 30px 70px #2f2b2759;
+  --chip:linear-gradient(180deg,#625c55,#57524c);--chip-line:#f2ece226;--field:#494540;
+  --amber:#c39a63;--amber-ink:#241c12;--amber-text:#d3ae7d;--amber-soft:#c39a6324;
+  --scrim:#2f2b27cc;--glass:blur(22px) saturate(.85);
+  --page:radial-gradient(1200px 700px at 22% 40%,#625c55 0%,#57524c 55%,#4c4842 100%);
+}
+html[data-ui-theme=umbra] .pro-flow-overlay{background:#2f2b27cc;backdrop-filter:blur(22px) saturate(.85)}
 .pro-flow *,.pro-flow *::before,.pro-flow *::after{box-sizing:border-box}
 .pro-flow{background:var(--page);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
 .pro-flow button,.pro-flow input{font:inherit;color:inherit}

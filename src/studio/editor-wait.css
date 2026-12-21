@@ -52,6 +52,7 @@ html[data-ui-theme] .wait-host .export-dialog :is(.export-progress__timing, .exp
 :is(html[data-ui-theme=warm], html[data-ui-theme=frost]) .wait-host .media-placement-progress-dialog > .roughcut-progress-track i { background: var(--studio-accent); }
 :is(html[data-ui-theme=warm], html[data-ui-theme=frost]) .wait-host .media-placement-progress-dialog li span { border-color: color-mix(in srgb, var(--ui-ink) 28%, transparent); }
 :is(html[data-ui-theme=warm], html[data-ui-theme=frost]) .wait-host .media-placement-progress-dialog li.active span { border-color: var(--studio-accent); box-shadow: none; }
+:is(html[data-ui-theme=warm], html[data-ui-theme=frost]) .wait-host .media-placement-progress-dialog .media-placement-progress-copy p { color: var(--ruok-danger); }
 
 /* the cancel button sat in the 54px icon column and broke over two lines; it now sits at the foot of the dialog */
 .card-motion-progress-dialog > button {
@@ -60,3 +61,35 @@ html[data-ui-theme] .wait-host .export-dialog :is(.export-progress__timing, .exp
   color: inherit; background: transparent; font-size: 12px; white-space: nowrap; cursor: pointer;
 }
 .card-motion-progress-dialog > button:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+
+/* 烟褐主题：等待层与进度弹窗从冷绿玻璃改为暖棕玻璃，避免残留蓝绿块。 */
+html[data-ui-theme=umbra] .studio-drawer-backdrop.wait-host { background: #3a3631; }
+html[data-ui-theme=umbra] .wait-host :is(.roughcut-progress-dialog, .media-placement-progress-dialog, .export-dialog) {
+  border-color: #f2ece226;
+  background: linear-gradient(150deg, rgb(98 92 85 / 86%), rgb(76 72 66 / 82%));
+  box-shadow: 0 32px 90px rgb(24 20 16 / 55%), inset 0 1px rgb(255 250 240 / 12%);
+}
+html[data-ui-theme=umbra] .media-placement-progress-dialog {
+  border-color: #f2ece226;
+  background: #4c4842;
+  color: #f2ece2;
+  box-shadow: 0 28px 90px #2f2b2759;
+}
+html[data-ui-theme=umbra] .media-placement-progress-dialog > header { border-bottom-color: #f2ece226; }
+html[data-ui-theme=umbra] .media-placement-progress-dialog > header button { border-color: #f2ece233; background: #f2ece20f; color: #f2ece2; }
+html[data-ui-theme=umbra] .media-placement-progress-icon { background: color-mix(in srgb, #c39a63 20%, #5b564f); color: #d4ae79; }
+html[data-ui-theme=umbra] .media-placement-progress-icon.is-finished { background: #c39a63; color: #241c12; }
+html[data-ui-theme=umbra] .media-placement-progress-copy span { color: #cfc6b8; }
+html[data-ui-theme=umbra] .media-placement-progress-copy p { color: #e08a68; }
+html[data-ui-theme=umbra] .media-placement-progress-dialog > strong { color: #f2ece2; }
+html[data-ui-theme=umbra] .media-placement-progress-dialog > .roughcut-progress-track i { background: #c39a63; }
+html[data-ui-theme=umbra] .media-placement-progress-dialog ol li { color: #beb5a7; }
+html[data-ui-theme=umbra] .media-placement-progress-dialog li span { border-color: #f2ece233; }
+html[data-ui-theme=umbra] .media-placement-progress-dialog li.active,
+html[data-ui-theme=umbra] .media-placement-progress-dialog li.done { color: #f2ece2; }
+html[data-ui-theme=umbra] .media-placement-progress-dialog li.active span { border-color: #c39a63; box-shadow: 0 0 18px #c39a6355; }
+html[data-ui-theme=umbra] .media-placement-progress-dialog li.done span { border-color: #c39a63; background: #c39a63; color: #241c12; }
+html[data-ui-theme=umbra] .media-placement-result { border-color: #f2ece226; background: #494540; }
+html[data-ui-theme=umbra] .media-placement-result p { border-top-color: #f2ece21a; }
+html[data-ui-theme=umbra] .media-placement-result span { color: #cfc6b8; }
+html[data-ui-theme=umbra] .media-placement-progress-dialog > footer button { background: #c39a63; color: #241c12; }

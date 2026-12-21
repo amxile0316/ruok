@@ -26,5 +26,8 @@
 html[data-ui-theme=warm] .clip-speed-drag-hint { background: #e0e0e0f0; border-color: #2323232e; color: #232323; box-shadow: 0 10px 26px #2323232e; }
 html[data-ui-theme=warm] .clip-speed-drag-hint kbd { border-color: #5a463040; }
 html[data-ui-theme=warm] .clip-speed-drag-hint small { color: #8a7f71; }
+html[data-ui-theme=umbra] .clip-speed-drag-hint { background: #4c4842eb; border-color: #f2ece226; color: #f2ece2; box-shadow: 0 10px 28px #2f2b2759; }
+html[data-ui-theme=umbra] .clip-speed-drag-hint kbd { border-color: #f2ece233; }
+html[data-ui-theme=umbra] .clip-speed-drag-hint small { color: #cfc6b8; }
 .clip-speed--animation input[type=range] { accent-color: var(--ruok-warning); }
 .clip-speed--animation input[type=range] { accent-color: var(--ruok-warning); }

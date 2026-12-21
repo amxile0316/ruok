@@ -8,6 +8,10 @@ html[data-ui-theme=warm] .clip-radial {
   --cr-glass: #e0e0e0a8; --cr-piece: #e0e0e094; --cr-line: #2323232e; --cr-ink: #232323; --cr-faint: #8a8a8a;
   --cr-hot: #7a5f2f; --cr-hot-ink: #f4f4f4; --cr-red: #9c4a38; --cr-panel: #e0e0e0c2; --cr-shadow: 0 18px 40px #2323233d;
 }
+html[data-ui-theme=umbra] .clip-radial {
+  --cr-glass: #5b564fb8; --cr-piece: #625c55a8; --cr-line: #f2ece226; --cr-ink: #f2ece2; --cr-faint: #beb5a7;
+  --cr-hot: var(--ruok-accent); --cr-hot-ink: #241c12; --cr-red: var(--ruok-danger); --cr-panel: #4c4842c7; --cr-shadow: 0 18px 44px #2f2b2759;
+}
 .clip-radial-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .clip-radial-links path { fill: none; stroke: var(--cr-hot); stroke-width: 1.5; stroke-dasharray: 4 4; opacity: .75; }
 .clip-radial-links path.reveal { stroke: #fff; stroke-width: 6; stroke-dasharray: none; opacity: 1; }

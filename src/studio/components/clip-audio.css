@@ -26,3 +26,4 @@
 /* video clips: the waveform sits on its own dark, see-through band under the picture (S先生 10-31) */
 html[data-ui-theme] .timeline-media-strip.is-video .timeline-waveform:not(.is-pending) { background-color: #0b0c0fb8; border-top: 1px solid #ffffff14; }
 html[data-ui-theme=warm] .timeline-media-strip.is-video .timeline-waveform:not(.is-pending) { background-color: #2a2219b0; border-top-color: #ffffff1f; }
+html[data-ui-theme=umbra] .timeline-media-strip.is-video .timeline-waveform:not(.is-pending) { background-color: #2a241fb8; border-top-color: #f2ece21f; }
