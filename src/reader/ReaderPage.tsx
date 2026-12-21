@@ -71,6 +71,16 @@ export default function ReaderPage() {
 
   const plainText = result ? [result.title, '', ...result.paragraphs].join('\n\n') : ''
   const summaryText = result ? `${result.title}\n${result.summary}\n${result.url}` : ''
+  const historyList = (
+    <ul className="reader-history">
+      {history.map(item => <li key={item.url}>
+        <button type="button" onClick={() => { void read(item.url) }}>
+          <span className="reader-history__title">{item.title}</span>
+          <span className="reader-history__meta">{item.site}<i aria-hidden="true">·</i>{new Date(item.at).toLocaleDateString('zh-CN')}</span>
+        </button>
+      </li>)}
+    </ul>
+  )
 
   return <main className="reader-page">
     <header className="reader-head">
@@ -117,16 +127,31 @@ export default function ReaderPage() {
           </div>
           {history.length === 0
             ? <p className="reader-empty">读过的链接会记在这里，只存在本机。</p>
-            : <ul className="reader-history">{history.map(item => <li key={item.url}>
-              <button type="button" onClick={() => { void read(item.url) }}>
-                <span className="reader-history__title">{item.title}</span>
-                <span className="reader-history__meta">{item.site}<i aria-hidden="true">·</i>{new Date(item.at).toLocaleDateString('zh-CN')}</span>
-              </button>
-            </li>)}</ul>}
+            : historyList}
         </section>
       </aside>
     </div>}
 
-    {!result && !busy && <p className="reader-placeholder">还没有读取内容。上面粘一个链接试试。</p>}
+    {!result && !busy && <div className={`reader-start-wrap${history.length > 0 ? ' reader-start-wrap--with-side' : ''}`}>
+      <section className="reader-start" aria-label="开始读取">
+        <i className="reader-start__icon" aria-hidden="true"><FileText size={20} /></i>
+        <h2>还没有读取内容</h2>
+        <p>在上面粘贴一个公开网页链接，点「读取正文」；正文会排成干净的阅读视图，并附上摘要、阅读时长与字数。</p>
+        <ul className="reader-start__points">
+          <li><b>公开文章页</b><span>无需登录、不靠脚本渲染的页面</span></li>
+          <li><b>正文 + 摘要</b><span>一键复制纯文本或摘要，也能打开原网页</span></li>
+          <li><b>只读一次</b><span>正文不落盘，读过的标题只留在这台电脑</span></li>
+        </ul>
+      </section>
+      {history.length > 0 && <aside className="reader-side" aria-label="最近读取">
+        <section className="reader-card">
+          <div className="reader-card__head">
+            <h3>最近读取</h3>
+            <button type="button" className="reader-clear" onClick={() => setHistory([])}><Trash2 size={12} aria-hidden="true" />清空</button>
+          </div>
+          {historyList}
+        </section>
+      </aside>}
+    </div>}
   </main>
 }
