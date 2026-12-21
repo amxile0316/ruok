@@ -3,6 +3,7 @@ import {Link} from 'react-router'
 import {PLATFORMS} from './model.ts'
 import {fetchBoard,type Board,type BoardPlatform,type BoardTrendPoint,type BoardWork} from './metrics-client.ts'
 import type {DailyCollectConfig} from './daily-collect.ts'
+import {explainBoardError} from './board-error.ts'
 
 /** 与运营分析页同一套口径：超过 1 万折成「1.2 万」，其余走千分位；null 一律显示「—」。 */
 const pct = (value: number | null) => (value === null ? '—' : `${(value * 100).toFixed(1)}%`)
@@ -224,13 +225,28 @@ export default function BoardPanel({dailyConfigs = [], dailyRunning = false, onQ
           {board?.health.intervalDays?.length ? ` · 含 ${board.health.intervalDays.length} 天区间增量` : ''}
           {loading ? ' · 正在刷新…' : ''}
         </p>
-        {error && (
-          <div className="bd-error" role="alert">
-            <p>看板数据没取到：{error}</p>
-            <button type="button" className="an-btn" onClick={() => { void load() }}>重试</button>
-          </div>
-        )}
-        {!error && !board && <p className="an-empty">正在读取运营库…</p>}
+        {error && (() => {
+          const copy = explainBoardError(error)
+          return (
+            <div className="bd-error" role="alert">
+              <div className="bd-error__copy">
+                <b>{copy.title}</b>
+                <p>{copy.message}</p>
+                {copy.detail && (
+                  <details className="bd-error__detail">
+                    <summary>技术信息</summary>
+                    <code>{copy.detail}</code>
+                  </details>
+                )}
+              </div>
+              <div className="bd-error__actions">
+                <button type="button" className="an-btn an-btn--primary" onClick={() => { void load() }}>重试</button>
+                <Link className="an-btn" to="/analytics?view=analysis">去手动录入</Link>
+              </div>
+            </div>
+          )
+        })()}
+        {!error && !board && <p className="an-empty" role="status">正在读取运营库…</p>}
       </section>
 
       {board && !error && (

@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {Link} from 'react-router'
 import {PUBLISH_PLATFORMS as PLATFORMS, takePublishHandoff, type PublishHandoff, type PublishPlatform} from '@/workspace/handoff'
+import {PageHeader, PageHeaderLink} from '@/workspace/PageHeader'
 import {addContentDraft, createContentDraft, transitionContentDraft, type DraftAsset} from '@/operations/model.ts'
 import {useOperations} from '@/operations/useOperations.ts'
 import {ContentCalendar, DraftCenter, ProfileManager} from './OperationsPanels.tsx'
@@ -210,15 +210,13 @@ export default function PublishPage() {
 
   return (
     <main className="publish-page">
-      <header className="publish-head">
-        <div>
-          <p className="publish-kicker">文案 · 本地草稿与人工发布</p>
-          <h1>文案发布</h1>
-          <p className="publish-lede">在本机生成并打磨发布文案，完成审核、排期与人工发布确认；也可以维护内容日历和账号画像。</p>
-          <p className="publish-sublede">默认不接第三方自动发布；如需真实平台发布，可在发布中心顶部可选连接 AiToEarn MCP，由你显式确认后提交并回写结果。</p>
-        </div>
-        <Link className="publish-ghost" to="/">返回首页</Link>
-      </header>
+      <PageHeader
+        kicker="文案 · 本地草稿与人工发布"
+        title="文案发布"
+        lede="在本机生成并打磨发布文案，完成审核、排期与人工发布确认；也可以维护内容日历和账号画像。"
+        sublede="默认不接第三方自动发布；如需真实平台发布，可在发布中心顶部可选连接 AiToEarn MCP，由你显式确认后提交并回写结果。"
+        actions={<PageHeaderLink to="/">返回首页</PageHeaderLink>}
+      />
 
       <nav className="publish-tabs" aria-label="文案发布视图" role="tablist">
         {VIEWS.map(item => (

@@ -5,6 +5,7 @@ import {fetchFollowers,fetchWorks,saveFollowers,collectFromPlatform,loginXiaohon
 import {takeAnalyticsHandoff,topicsHandoffFromWork,writeTopicsHandoff,type AnalyticsHandoff} from '@/workspace/handoff'
 import {useOperations} from '@/operations/useOperations.ts'
 import {appendProfileMemory} from '@/operations/model.ts'
+import {PageHeader, PageHeaderLink} from '@/workspace/PageHeader'
 import BoardPanel from './BoardPanel.tsx'
 import {collectPlatformName,describeCollectConfig,describeDailyRun,describeStoredOutcome,loadDailyCollectConfigs,loadDailyCollectLastRun,mergeDailyOutcomes,removeDailyCollectConfig,runDailyCollect,saveDailyCollectConfig,saveDailyCollectLastRun,summarizeDailyCollect,type DailyCollectConfig,type DailyCollectOutcome,type StoredDailyRun} from './daily-collect.ts'
 import {loadDistillInput,saveDistillInput,saveDistillResult} from './distill-store.ts'
@@ -575,19 +576,17 @@ export default function AnalyticsPage() {
 
   return (
     <main className="an-page">
-      <header className="an-head">
-        <div>
-          <p className="an-kicker">运营 · 本地计算</p>
-          <h1>运营分析</h1>
-          <p className="an-lede">手动录入或导入 CSV，记录每条作品的播放与互动；对比作品、看趋势、按内容维度归因。数据优先落到本机服务端的运营库，服务不可用时回落到浏览器存储。</p>
-        </div>
-        <div className="an-head__actions">
+      <PageHeader
+        kicker="运营 · 本地计算"
+        title="运营分析"
+        lede="手动录入或导入 CSV，记录每条作品的播放与互动；对比作品、看趋势、按内容维度归因。数据优先落到本机服务端的运营库，服务不可用时回落到浏览器存储。"
+        actions={<>
           <button type="button" className="an-btn" onClick={() => fileRef.current?.click()}>导入 CSV</button>
           <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={event => { void importCsv(event.target.files?.[0]); event.target.value = '' }} />
           <button type="button" className="an-btn an-btn--primary" onClick={() => { setEditingId(''); setOrigin(null); setDraft(emptyWork()) }}>录入作品</button>
-          <Link className="an-btn" to="/">返回首页</Link>
-        </div>
-      </header>
+          <PageHeaderLink to="/">返回首页</PageHeaderLink>
+        </>}
+      />
 
       {message && <p className="an-toast" role="status">{message}</p>}
       {(operations.loadError || operations.saveError || operations.operationError) && (

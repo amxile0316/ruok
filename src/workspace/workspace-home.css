@@ -182,6 +182,17 @@ html[data-ui-theme=frost] :is(.home, .home-soon) {
 .home-filter button[aria-pressed=true] { color:var(--home-ink); }
 .home-all { display:inline-flex;align-items:center;gap:2px;height:28px;color:var(--home-ink-2);text-decoration:none;border-radius:8px; }
 .home-empty { margin:0;padding:28px 0;font-size:13px;line-height:1.6;color:var(--home-muted); }
+.home-empty-card { display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:22px 24px;border:1px dashed var(--home-line-2);border-radius:14px;background:var(--home-card); }
+.home-empty-card b { font-size:15px;line-height:1.5;font-weight:600;color:var(--home-ink); }
+.home-empty-card p { margin:0;max-width:620px;font-size:12.5px;line-height:1.7;color:var(--home-muted); }
+.home-empty-card__actions { display:flex;flex-wrap:wrap;gap:8px;margin-top:4px; }
+.home-empty-action { display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 14px;border:1px solid transparent;border-radius:9px;background:var(--home-accent,var(--ruok-accent));color:var(--home-accent-ink,var(--ruok-accent-ink));font:inherit;font-size:12.5px;font-weight:600;text-decoration:none;cursor:pointer; }
+.home-empty-action:hover { filter:brightness(1.05); }
+.home-empty-action--ghost { border-color:var(--home-line-2);background:transparent;color:var(--home-ink-2);font-weight:500; }
+.home-empty-action--ghost:hover { border-color:var(--ruok-accent);color:var(--home-ink);filter:none; }
+.home-empty-card__detail { margin-top:2px;font-size:11.5px;line-height:1.6;color:var(--home-muted); }
+.home-empty-card__detail summary { cursor:pointer; }
+.home-empty-card__detail code { display:block;margin-top:5px;padding:6px 8px;border-radius:5px;background:color-mix(in srgb,var(--home-ink) 5%,transparent);font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word; }
 
 /* One row of recent projects that grows with the window: 4, then 5 and 6 on wide screens. */
 .home-project-row { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:0;padding:0;list-style:none; }

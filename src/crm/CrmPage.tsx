@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
 import { ChartNoAxesCombined, ListTodo, MessageSquare, Tag, Upload, Users } from 'lucide-react'
+import { PageHeader, PageHeaderLink } from '@/workspace/PageHeader'
 import CrmCustomersTab from './CrmCustomersTab.tsx'
 import CrmImportTab from './CrmImportTab.tsx'
 import CrmTasksTab from './CrmTasksTab.tsx'
@@ -99,17 +99,13 @@ export default function CrmPage() {
 
   return (
     <div className="crm-page">
-      <header className="crm-head">
-        <div>
-          <p className="crm-kicker">客户运营 · 本地私域</p>
-          <h1>客户运营</h1>
-          <p className="crm-lede">
-            把 B 站、小红书、视频号、抖音等公域评论、私信和线索统一收进本机客户池：自动打标签、归类、生成客户画像，匹配话术库与 AI 回复建议。
-            数据只存本机，回复由你确认后复制到平台人工发送，不做自动群发或违规导流。
-          </p>
-        </div>
-        <Link to="/analytics" className="crm-ghost">看运营分析</Link>
-      </header>
+      <PageHeader
+        wide
+        kicker="客户运营 · 本地私域"
+        title="客户运营"
+        lede="把 B 站、小红书、视频号、抖音等公域评论、私信和线索统一收进本机客户池：自动打标签、归类、生成客户画像，匹配话术库与 AI 回复建议。数据只存本机，回复由你确认后复制到平台人工发送，不做自动群发或违规导流。"
+        actions={<PageHeaderLink to="/analytics">看运营分析</PageHeaderLink>}
+      />
 
       {notice && <p className="crm-notice" role="status">{notice}</p>}
       {loadError && <p className="crm-error crm-banner" role="alert">{loadError}</p>}

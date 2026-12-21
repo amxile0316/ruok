@@ -17,6 +17,7 @@
 @import './studio/editor-wait.css';
 @import './workspace/ruok-theme.css';
 @import './workspace/ruok-design.css';
+@import './workspace/page-shell.css';
 
 @tailwind base;
 @tailwind components;

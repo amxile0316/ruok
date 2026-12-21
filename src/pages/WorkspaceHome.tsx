@@ -189,7 +189,13 @@ function ProjectCard({ project }: { project: EditProject }) {
   </li>
 }
 
-function HomeProjects({ refreshKey }: { refreshKey: number }) {
+function homeProjectErrorText(raw: string) {
+  const lower = raw.toLowerCase()
+  if (/failed to fetch|network|econnrefused|timeout/.test(lower)) return '连不上本机服务，请确认 RUOK 已启动后刷新页面。'
+  return '读取本机工程数据时遇到问题，请稍后刷新重试。'
+}
+
+function HomeProjects({ refreshKey, onNewKoubo }: { refreshKey: number; onNewKoubo?: () => void }) {
   const [projects, setProjects] = useState<(EditProject | GeneralLibraryProject)[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -221,11 +227,35 @@ function HomeProjects({ refreshKey }: { refreshKey: number }) {
     </div>
     <div ref={row} className="home-projects__body" data-reveal={reveal}>
       {loading ? <p className="home-empty" role="status">正在读取工程…</p>
-        : error ? <p className="home-empty" role="alert">工程暂时无法读取：{error}</p>
+        : error ? <div className="home-empty-card" role="alert">
+          <b>工程列表暂时无法读取</b>
+          <p>{homeProjectErrorText(error)}</p>
+          <details className="home-empty-card__detail">
+            <summary>技术信息</summary>
+            <code>工程暂时无法读取：{error}</code>
+          </details>
+        </div>
         : visible.length ? <ul className="home-project-row">{visible.map(project => isGeneralProject(project)
           ? <GeneralHomeCard key={libraryKey(project)} project={project} />
           : <ProjectCard key={libraryKey(project)} project={project as EditProject} />)}</ul>
-        : <p className="home-empty">{filter === 'general' ? '还没有通用工程。' : '还没有工程，从上方新建一个。'}</p>}
+        : <div className="home-empty-card" role="status">
+          <b>{filter === 'general' ? '还没有通用工程' : filter === 'koubo' ? '还没有口播工程' : '还没有工程'}</b>
+          <p>{filter === 'general'
+            ? '选一个风格、放入视频或文案，Agent 会帮你做成片；建好的工程会出现在这里。'
+            : filter === 'koubo'
+              ? '导入口播原片后可以粗剪、加动效和配乐；建好的工程会出现在这里。'
+              : '从口播剪辑、通用剪辑或文案发布开始，完成的作品会集中出现在这里。'}</p>
+          <div className="home-empty-card__actions">
+            {filter === 'koubo'
+              ? onNewKoubo && <button type="button" className="home-empty-action" onClick={onNewKoubo}>新建口播工程</button>
+              : filter === 'general'
+                ? <Link className="home-empty-action" to={GENERAL_EDIT_PATH}>新建通用工程</Link>
+                : <>
+                  <Link className="home-empty-action" to={GENERAL_EDIT_PATH}>新建通用工程</Link>
+                  <Link className="home-empty-action home-empty-action--ghost" to="/publish">去写文案</Link>
+                </>}
+          </div>
+        </div>}
     </div>
   </section>
 }
@@ -381,7 +411,7 @@ export default function WorkspaceHome() {
     </div>
     <div className="home-spacer" aria-hidden="true" />
     <div className="home-sheet" inert={intakeOpen}>
-      <HomeProjects refreshKey={projectsKey} />
+      <HomeProjects refreshKey={projectsKey} onNewKoubo={homeHasKoubo ? () => setIntakeOpen(true) : undefined} />
       <HomeModules />
     </div>
     {homeHasKoubo && <HomeIntake open={intakeOpen} onClose={closeIntake} onActivity={setActivity} activity={activity} />}

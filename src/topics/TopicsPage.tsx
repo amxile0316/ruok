@@ -9,6 +9,7 @@ import { TOPIC_ANGLES, TOPIC_PLATFORMS, generateTopics, insightFromDistill, type
 import { fetchTopicModelStatus, generateTopicsWithModel, type TopicModelStatus } from './topic-ai-client'
 import { copyText } from '@/workspace/clipboard'
 import BrandIcon from '@/workspace/BrandIcon'
+import { PageHeader, PageHeaderLink } from '@/workspace/PageHeader'
 import { takeTopicsHandoff, topicSource, writePublishHandoff, type TopicsHandoff } from '@/workspace/handoff'
 import { loadDistillHistory, type StoredDistill } from '@/analytics/distill-store'
 import './topics.css'
@@ -414,15 +415,13 @@ export default function TopicsPage() {
   }
 
   return <main className="topics-page">
-    <header className="topics-head">
-      <div>
-        <p className="topics-kicker">选题 · 本机规则</p>
-        <h1>智能选题</h1>
-        <p className="topics-lede">给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲和建议内容形式。</p>
-        <p className="topics-sublede">默认在本机按规则生成、不调用模型；接通模型 API 后可参考对标蒸馏或评论证据生成 10 条带依据选题，未接通或失败会自动回落。热点取词只读公开 RSS 标题；支持 YouTube 对标蒸馏、公开高赞评论、外部数据包（insights.json、CSV、Markdown 等）。不写稿、不发布。</p>
-      </div>
-      <Link className="topics-ghost" to="/">返回首页</Link>
-    </header>
+    <PageHeader
+      kicker="选题 · 本机规则"
+      title="智能选题"
+      lede="给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲和建议内容形式。"
+      sublede="默认在本机按规则生成、不调用模型；接通模型 API 后可参考对标蒸馏或评论证据生成 10 条带依据选题，未接通或失败会自动回落。热点取词只读公开 RSS 标题；支持 YouTube 对标蒸馏、公开高赞评论、外部数据包（insights.json、CSV、Markdown 等）。不写稿、不发布。"
+      actions={<PageHeaderLink to="/">返回首页</PageHeaderLink>}
+    />
 
     <div className="topics-grid">
       <section className="topics-panel" aria-label="选题条件">
