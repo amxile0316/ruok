@@ -275,9 +275,15 @@ function groupSpan(groups: ReturnType<typeof groupedModules>, index: number) {
 function HomeModules() {
   const grid = useRef<HTMLDivElement>(null)
   const groups = groupedModules()
+  const moduleCount = groups.reduce((sum, group) => sum + group.modules.length, 0)
   const reveal = useReveal(grid, true, playModules)
   return <section className="home-section home-modules" aria-labelledby="home-modules-title">
-    <div className="home-section__head"><h2 id="home-modules-title">全部模块</h2></div>
+    <div className="home-section__head">
+      <div className="home-section__title">
+        <h2 id="home-modules-title">全部模块</h2>
+        <span className="home-section__count">{moduleCount} 个模块</span>
+      </div>
+    </div>
     <div ref={grid} className="home-module-groups" data-reveal={reveal} style={moduleColumns(groups)}>
       {groups.map((group, index) => <section key={group.id} className="home-module-group" data-group={group.id} data-side={MODULE_SIDES[group.id]} style={{ '--home-group-cols': groupSpan(groups, index) } as CSSProperties} aria-labelledby={`home-group-${group.id}`}>
         <h3 id={`home-group-${group.id}`} className="home-module-group__head">{group.label}</h3>

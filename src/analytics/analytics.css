@@ -60,11 +60,11 @@ html[data-ui-theme=umbra] .an-page {
 .an-toast { max-width: 1240px; margin: 0 auto 14px; color: var(--ruok-verdigris-300); font-size: 13px; }
 
 .an-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; max-width: 1240px; margin: 0 auto 16px; }
-.an-kpis div { padding: 14px 16px; border: 1px solid var(--ruok-line); border-radius: var(--rk-r-3, 10px); background: var(--an-card); }
-.an-kpis span { display: block; font-size: 11px; letter-spacing: .14em; color: var(--ruok-muted); }
-.an-kpis b { display: block; margin-top: 6px; font-size: 22px; font-weight: 600; color: var(--ruok-bronze-200); font-variant-numeric: tabular-nums; }
-html[data-ui-theme=warm] .an-kpis b,
-html[data-ui-theme=umbra] .an-kpis b { color: var(--ruok-ink); }
+.an-kpis > div { padding: 14px 16px; border: 1px solid var(--ruok-line); border-radius: var(--rk-r-3, 10px); background: var(--an-card); }
+.an-kpis > div > span { display: block; font-size: 11px; letter-spacing: .14em; color: var(--ruok-muted); }
+.an-kpis > div > b { display: block; margin-top: 6px; font-size: 22px; font-weight: 600; color: var(--ruok-bronze-200); font-variant-numeric: tabular-nums; }
+html[data-ui-theme=warm] .an-kpis > div > b,
+html[data-ui-theme=umbra] .an-kpis > div > b { color: var(--ruok-ink); }
 
 .an-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 16px; max-width: 1240px; margin: 0 auto 16px; align-items: start; }
 @media (max-width: 1040px) { .an-grid { grid-template-columns: 1fr; } .an-kpis { grid-template-columns: repeat(2, 1fr); } }
@@ -78,7 +78,8 @@ html[data-ui-theme=umbra] .an-kpis b { color: var(--ruok-ink); }
 .an-stale__title { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .an-stale__meta { font-size: 12px; color: var(--ruok-muted); font-variant-numeric: tabular-nums; }
 .an-grid .an-panel { margin: 0; }
-.an-panel h2 { margin: 0; font-size: 13px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--ruok-muted); }
+.an-panel h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--ruok-muted); }
+.an-panel h2::before { content: ""; flex: none; width: 3px; height: 12px; border-radius: 999px; background: var(--ruok-accent); }
 .an-panel__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .an-hint { color: var(--ruok-muted); font-size: 11.5px; }
 .an-empty { margin: 0; padding: 22px 0; color: var(--ruok-muted); font-size: 13px; line-height: 1.7; text-align: center; }
@@ -171,12 +172,17 @@ html[data-ui-theme=umbra] .an-kpis b { color: var(--ruok-ink); }
 .an-viewtab[aria-selected="true"] { border-color: var(--ruok-line-2); background: var(--ruok-accent-soft); color: var(--ruok-bronze-200); font-weight: 600; }
 
 /* 看板：顶部周期与平台筛选、失败重试、指标卡环比。 */
-.bd-head { align-items: flex-end; flex-wrap: wrap; }
-.bd-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
-.bd-controls .an-tabs { margin-bottom: 0; }
-.bd-range button { padding: 5px 11px; }
-.bd-platform { min-width: 124px; }
-.bd-platform span { margin-bottom: 4px; }
+.bd-overview > .an-hint { margin: 0 0 2px; line-height: 1.65; }
+.bd-head { align-items: center; flex-wrap: wrap; }
+.bd-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px; border: 1px solid var(--ruok-line); border-radius: var(--rk-r-3, 10px); background: var(--an-card); box-shadow: var(--an-glow); }
+.bd-controls .an-tabs { flex-wrap: nowrap; gap: 4px; margin-bottom: 0; }
+.bd-range button { min-height: 30px; padding: 4px 12px; border-color: transparent; color: var(--ruok-muted); transition: border-color var(--rk-dur-2, .2s) ease, color var(--rk-dur-2, .2s) ease, background-color var(--rk-dur-2, .2s) ease; }
+.bd-range button:hover { border-color: var(--ruok-line-2); color: var(--ruok-ink); }
+.bd-range button[aria-pressed="true"] { border-color: var(--ruok-accent); background: var(--ruok-accent-soft); color: var(--ruok-accent-hi); font-weight: 600; }
+html[data-ui-theme=warm] .bd-range button[aria-pressed="true"] { color: var(--ruok-accent-text); }
+.bd-platform { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.bd-platform span { margin-bottom: 0; font-size: 11px; letter-spacing: .08em; white-space: nowrap; }
+.bd-platform select { min-width: 108px; height: 30px; padding: 0 8px; font-size: 12px; }
 .bd-error { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin-top: 12px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--ruok-warning) 32%, var(--ruok-line)); border-radius: var(--rk-r-3, 10px); background: var(--an-raise); }
 .bd-error__copy { flex: 1 1 300px; min-width: 0; }
 .bd-error__copy b { display: block; margin-bottom: 5px; color: var(--ruok-ink); font-size: 13.5px; font-weight: 600; }
@@ -191,6 +197,33 @@ html[data-ui-theme=umbra] .an-kpis b { color: var(--ruok-ink); }
 .bd-delta--down { color: var(--ruok-warning); }
 .bd-delta--flat { color: var(--ruok-muted); }
 
+/* 指标卡：图标 + 标签 / 主数值 / 环比胶囊 + 上期对照，三层信息一眼分开。 */
+.bd-cards { gap: 14px; margin-bottom: 18px; }
+.bd-cards > .bd-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 15px 16px 14px;
+  overflow: hidden;
+  border: 1px solid var(--ruok-line);
+  border-radius: var(--rk-r-4, 14px);
+  background: var(--an-card);
+  box-shadow: var(--an-glow);
+  transition: border-color var(--rk-dur-2, .2s) ease;
+}
+.bd-cards > .bd-card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, var(--ruok-accent), transparent 74%); opacity: .5; transition: opacity var(--rk-dur-2, .2s) ease; }
+.bd-cards > .bd-card:hover { border-color: var(--ruok-line-2); }
+.bd-cards > .bd-card:hover::before { opacity: .95; }
+.bd-card__top { display: flex; align-items: center; gap: 8px; font-size: 11px; line-height: 1.4; letter-spacing: .14em; color: var(--ruok-muted); }
+.bd-card__icon { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border: 1px solid color-mix(in srgb, var(--ruok-accent) 28%, var(--ruok-line)); border-radius: 8px; background: var(--an-raise); color: var(--ruok-accent-text); font-style: normal; }
+.bd-cards > .bd-card > b { margin-top: 10px; font-size: clamp(24px, 2.4vw, 30px); line-height: 1.1; font-weight: 650; letter-spacing: -.01em; }
+.bd-card__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 10px; }
+.bd-card__foot .bd-delta { display: inline-flex; align-items: center; margin-top: 0; padding: 2px 8px; border: 1px solid var(--ruok-line); border-radius: 999px; background: var(--an-raise); font-size: 11px; line-height: 1.5; }
+.bd-card__foot .bd-delta--up { border-color: color-mix(in srgb, var(--ruok-verdigris-300) 36%, var(--ruok-line)); }
+.bd-card__foot .bd-delta--down { border-color: color-mix(in srgb, var(--ruok-warning) 42%, var(--ruok-line)); }
+.bd-card__prev { font-size: 11px; line-height: 1.5; color: var(--ruok-muted); font-variant-numeric: tabular-nums; }
+
 /* 双线趋势：y 轴刻度 + 日期刻度，空值断线，悬停看当天数值。 */
 .bd-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 0 0 8px; font-size: 11.5px; color: var(--ruok-ink-2); }
 .bd-legend i { display: inline-block; width: 16px; height: 2px; margin-right: 6px; vertical-align: middle; }
@@ -203,13 +236,26 @@ html[data-ui-theme=umbra] .an-kpis b { color: var(--ruok-ink); }
 .bd-line--interaction { stroke: var(--ruok-verdigris-500); }
 .bd-dot--views { fill: var(--ruok-bronze-200); }
 .bd-dot--interaction { fill: var(--ruok-verdigris-300); }
+.bd-chart { display: block; width: 100%; height: auto; padding: 10px 10px 4px; border: 1px solid var(--ruok-line); border-radius: var(--rk-r-3, 10px); background: var(--an-raise); }
 
-.bd-bar { grid-template-columns: 96px minmax(0, 1fr) 100px; }
+.bd-bar { grid-template-columns: 96px minmax(0, 1fr) 100px; padding: 6px 8px; border-radius: 8px; transition: background-color var(--rk-dur-2, .2s) ease; }
+.bd-bar:hover { background: var(--an-raise); }
+.bd-bar b { color: var(--ruok-ink-2); }
 .bd-bar b small { display: block; margin-top: 2px; font-size: 10px; color: var(--ruok-muted); }
 
+.bd-table-wrap { overflow-x: auto; border: 1px solid var(--ruok-line); border-radius: var(--rk-r-3, 10px); background: var(--an-raise); }
+.bd-table { width: 100%; min-width: 420px; table-layout: fixed; }
+.bd-table th { padding: 9px 10px; background: color-mix(in srgb, var(--ruok-ink) 3%, transparent); }
+.bd-table td { padding: 9px 10px; }
+.bd-table th:first-child, .bd-table td:first-child { width: 36px; padding-left: 14px; }
+.bd-table th:last-child, .bd-table td:last-child { padding-right: 14px; }
 .bd-table th:nth-child(2),
-.bd-table td:nth-child(2) { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.bd-table th:first-child, .bd-table td:first-child { width: 28px; }
+.bd-table td:nth-child(2) { width: auto; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.bd-table th:nth-child(3), .bd-table td:nth-child(3) { width: 76px; }
+.bd-table th:nth-child(4), .bd-table td:nth-child(4) { width: 84px; }
+.bd-table th:nth-child(5), .bd-table td:nth-child(5) { width: 72px; }
+.bd-table tbody tr:last-child td { border-bottom: 0; }
+.bd-table tbody tr:hover td { background: color-mix(in srgb, var(--ruok-ink) 3%, transparent); }
 .bd-table__title { color: var(--ruok-ink); }
 
 /* 对标频道蒸馏：分档表 + 句式/高频词 chips + 跨频道爆款榜。 */
@@ -258,3 +304,15 @@ html[data-ui-theme=umbra] .an-kpis b { color: var(--ruok-ink); }
 .an-daily__fail { color: var(--ruok-warning); }
 .bd-interval-mark { fill: var(--ruok-warning); font-size: 11px; }
 .bd-interval-note { margin: 8px 0 0; padding-left: 8px; border-left: 2px solid var(--ruok-warning); }
+
+.bd-range button:focus-visible, .bd-platform select:focus-visible { outline: 2px solid var(--ruok-accent); outline-offset: 2px; }
+@media (max-width: 1040px) {
+  .bd-cards { gap: 12px; }
+}
+@media (max-width: 720px) {
+  .bd-head { align-items: flex-start; }
+  .bd-controls { width: 100%; }
+  .bd-platform { flex: 1 1 150px; }
+  .bd-platform select { width: 100%; }
+  .bd-cards { grid-template-columns: 1fr; }
+}

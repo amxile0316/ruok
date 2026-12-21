@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router'
+import {Eye, Heart, Percent, UserPlus} from 'lucide-react'
 import {PLATFORMS} from './model.ts'
 import {fetchBoard,type Board,type BoardPlatform,type BoardTrendPoint,type BoardWork} from './metrics-client.ts'
 import type {DailyCollectConfig} from './daily-collect.ts'
@@ -33,11 +34,11 @@ function gapNotice(board: Board): {tone: 'ok' | 'warn' | 'alert' | 'empty'; titl
   return {tone: 'alert', title: `采集断档 ${daysSinceLastData} 天`, text: `最近一次数据是 ${lastDataDay}；期间的新增会挤在下次采集的区间里，趋势会缺日。`}
 }
 
-const CARDS: {key: 'views' | 'interaction' | 'engagementRate' | 'follows'; label: string; format: (value: number | null) => string}[] = [
-  {key: 'views', label: '播放', format: count},
-  {key: 'interaction', label: '互动', format: count},
-  {key: 'engagementRate', label: '互动率', format: pct},
-  {key: 'follows', label: '涨粉', format: count},
+const CARDS: {key: 'views' | 'interaction' | 'engagementRate' | 'follows'; label: string; icon: typeof Eye; format: (value: number | null) => string}[] = [
+  {key: 'views', label: '播放', icon: Eye, format: count},
+  {key: 'interaction', label: '互动', icon: Heart, format: count},
+  {key: 'engagementRate', label: '互动率', icon: Percent, format: pct},
+  {key: 'follows', label: '涨粉', icon: UserPlus, format: count},
 ]
 
 /** 空值在趋势里是断点：一段连续有值的点画一条线，遇到 null 就断开，绝不连到 0。 */
@@ -136,20 +137,22 @@ function PlatformBars({rows}: {rows: BoardPlatform[]}) {
 
 function WorkTable({rows}: {rows: BoardWork[]}) {
   return (
-    <table className="an-table bd-table">
-      <thead><tr><th>#</th><th>标题</th><th>平台</th><th>播放</th><th>互动率</th></tr></thead>
-      <tbody>
-        {rows.map((row, index) => (
-          <tr key={`${row.platform}-${row.platformWorkId}`}>
-            <td>{index + 1}</td>
-            <td className="bd-table__title" title={row.title}>{row.title}</td>
-            <td>{row.platformName}</td>
-            <td>{count(row.views)}</td>
-            <td>{pct(row.engagementRate)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="bd-table-wrap">
+      <table className="an-table bd-table">
+        <thead><tr><th>#</th><th>标题</th><th>平台</th><th>播放</th><th>互动率</th></tr></thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={`${row.platform}-${row.platformWorkId}`}>
+              <td>{index + 1}</td>
+              <td className="bd-table__title" title={row.title}>{row.title}</td>
+              <td>{row.platformName}</td>
+              <td>{count(row.views)}</td>
+              <td>{pct(row.engagementRate)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
@@ -204,7 +207,7 @@ export default function BoardPanel({dailyConfigs = [], dailyRunning = false, onQ
 
   return (
     <>
-      <section className="an-panel">
+      <section className="an-panel bd-overview">
         <div className="an-panel__head bd-head">
           <h2>运营监控看板</h2>
           <div className="bd-controls">
@@ -251,17 +254,22 @@ export default function BoardPanel({dailyConfigs = [], dailyRunning = false, onQ
 
       {board && !error && (
         <>
-          <section className="an-kpis bd-cards">
+          <section className="an-kpis bd-cards" aria-label="核心指标">
             {CARDS.map(item => {
               const card = board.cards[item.key]
               const ring = ringOf(card.delta)
+              const Icon = item.icon
               return (
-                <div key={item.key}>
-                  <span>{item.label}</span>
+                <div key={item.key} className={`bd-card bd-card--${item.key}`}>
+                  <div className="bd-card__top">
+                    <i className="bd-card__icon" aria-hidden="true"><Icon size={15} strokeWidth={1.8} /></i>
+                    <span>{item.label}</span>
+                  </div>
                   <b>{item.format(card.value)}</b>
-                  <em className={`bd-delta bd-delta--${ring.tone}`}>
-                    {ring.text}{card.previous === null ? '' : ` · 上期 ${item.format(card.previous)}`}
-                  </em>
+                  <div className="bd-card__foot">
+                    <em className={`bd-delta bd-delta--${ring.tone}`}>{ring.text}</em>
+                    {card.previous !== null && <span className="bd-card__prev">上期 {item.format(card.previous)}</span>}
+                  </div>
                 </div>
               )
             })}
@@ -269,7 +277,7 @@ export default function BoardPanel({dailyConfigs = [], dailyRunning = false, onQ
 
           <div className="an-grid">
             <section className="an-panel">
-              <div className="an-panel__head"><h2>趋势</h2><span className="an-hint">按天</span></div>
+              <div className="an-panel__head"><h2>趋势</h2><span className="an-hint">播放与互动 · 按天</span></div>
               <TrendChart points={board.trend} intervalDays={board.health.intervalDays ?? []} />
             </section>
 
