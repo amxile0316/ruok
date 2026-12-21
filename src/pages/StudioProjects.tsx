@@ -14,6 +14,7 @@ import { formatProjectDuration, formatScreenProjectDuration } from '@/studio/pro
 import { generalApi } from '@/general/general-api'
 import { GeneralStudioCard } from '@/general/GeneralLibraryCards'
 import { generalLibraryProject, type GeneralLibraryProject } from '@/workspace/project-kind'
+import { PageHeader } from '@/workspace/PageHeader'
 
 function ProjectCover({project, screenMode, editing = false, draftName = '', saving = false, onDraftChange, onSave, onCancel}: {project: EditProject; screenMode: boolean; editing?: boolean; draftName?: string; saving?: boolean; onDraftChange?: (value: string) => void; onSave?: () => void; onCancel?: () => void}) {
   const [failed, setFailed] = useState(false);
@@ -96,6 +97,11 @@ export default function StudioProjects() {
   }
   return <div className="studio-projects min-h-screen">
     <main className="studio-projects__main">
+      <PageHeader
+        kicker={onlyScreenList ? '剪辑台 · 录屏运镜' : '工作台 · 剪辑台'}
+        title={onlyScreenList ? '录屏运镜' : '剪辑台'}
+        lede={onlyScreenList ? '管理本机的录屏与运镜工程；缺少 OpenScreen 时会在下方给出安装或权限指引。' : '继续最近的口播或录屏工程；也可以新建空白工程开始剪辑。归档与回收站里的工程都在这里恢复。'}
+      />
       {onlyScreenList && <ScreenSetupGuide/>}
       {loadError && <p role="alert" className="home-empty">工程暂时无法读取：{loadError}</p>}
       <section className="project-archive"><div className="project-archive-tabs" role="tablist" aria-label="工程档案"><button type="button" role="tab" aria-selected={archiveView === 'recent'} aria-controls="recent-projects" id="recent-projects-tab" onClick={() => setArchiveView('recent')}>最近工程 <span>{recent.length}</span></button><button type="button" role="tab" id="archived-projects-tab" aria-controls="archived-projects" aria-selected={archiveView === 'archived'} onClick={()=>setArchiveView('archived')}>已归档 <span>{projects.filter(p=>p.archivedAt).length}</span></button><button type="button" role="tab" aria-selected={archiveView === 'trash'} aria-controls="trash-projects" id="trash-projects-tab" onClick={() => setArchiveView('trash')}>回收站 <span>{deleted.length+generalDeleted.length}</span><small>手动恢复或彻底删除</small></button></div>
