@@ -82,7 +82,7 @@
 .agent-row-link{font-size:12px}
 /* a tool's download page (OpenScreen): a link that sits in the row like its buttons, in every theme's own colours */
 .agent-row-download{display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border:1px solid hsl(var(--border));border-radius:6px;background:hsl(var(--secondary));color:inherit;font-size:12px;text-decoration:none}
-.agent-row-download:hover{filter:brightness(1.08)}.agent-row-download:focus-visible{outline:2px solid var(--ui-accent,#7db6a0);outline-offset:2px}
+.agent-row-download:hover{filter:brightness(1.08)}.agent-row-download:focus-visible{outline:2px solid var(--ruok-accent,var(--ui-accent,#7db6a0));outline-offset:2px}
 .agent-roster-foot{margin-top:10px}
 /* the work-module table: work · agent · model · effort */
 .agent-module-head,.agent-module-row{grid-template-columns:minmax(220px,1.4fr) minmax(120px,.55fr) minmax(180px,1fr) minmax(145px,.65fr)}

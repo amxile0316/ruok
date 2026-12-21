@@ -304,23 +304,23 @@ html.workspace-glass[data-ui-theme=umbra] {
 
   --ui-mint: var(--ruok-accent);
 
-  --background: 160 9% 25%;
-  --foreground: 40 32% 90%;
-  --card: 160 10% 27%;
-  --card-foreground: 40 32% 90%;
-  --popover: 160 9% 29%;
-  --popover-foreground: 40 32% 90%;
-  --primary: 29 48% 54%;
-  --primary-foreground: 29 45% 9%;
-  --secondary: 160 8% 31%;
-  --secondary-foreground: 40 32% 90%;
-  --muted: 160 8% 29%;
-  --muted-foreground: 42 12% 68%;
-  --accent: 160 8% 33%;
-  --accent-foreground: 40 32% 90%;
-  --border: 150 6% 36%;
-  --input: 150 6% 38%;
-  --ring: 29 48% 54%;
+  --background: 33 7% 32%;
+  --foreground: 38 38% 92%;
+  --card: 36 7% 28%;
+  --card-foreground: 38 38% 92%;
+  --popover: 35 7% 33%;
+  --popover-foreground: 38 38% 92%;
+  --primary: 34 44% 58%;
+  --primary-foreground: 33 9% 11%;
+  --secondary: 32 7% 36%;
+  --secondary-foreground: 38 38% 92%;
+  --muted: 36 7% 28%;
+  --muted-foreground: 36 19% 77%;
+  --accent: 32 8% 39%;
+  --accent-foreground: 38 38% 92%;
+  --border: 32 8% 38%;
+  --input: 33 7% 41%;
+  --ring: 34 44% 58%;
 
   --studio-role-overlay: var(--ruok-bronze-400);
   --studio-role-subtitle: #43301a;
