@@ -1202,7 +1202,7 @@ html.workspace-glass[data-ui-theme=warm] :is(.home, .home-soon) {
   --home-ink: #232323;
   --home-ink-2: #3d3d3d;
   --home-muted: #5c5c5c;
-  --home-faint: #8a8a8a;
+  --home-faint: #6b6b6b;
   --home-card: linear-gradient(168deg, #ffffff, #e0e0e0 62%, #e7e7e7);
   --home-card-hover: #ffffff;
   --home-card-shadow: inset 0 1px 0 #ffffff, 0 2px 6px #23232314, 0 26px 50px -30px #23232338;
@@ -1223,6 +1223,16 @@ html.workspace-glass[data-ui-theme=warm] :is(.home, .home-soon) {
 html.workspace-glass[data-ui-theme=warm] :is(.home-media, .home-thumb)::after {
   background: linear-gradient(180deg, #ffffff00 52%, #23232312), #ffffff14;
   box-shadow: inset 0 0 0 1px #2323231f;
+}
+/* 浅色主题下的模块图标瓦片：避免深色蒙层把中性色图标压成灰雾。 */
+html.workspace-glass[data-ui-theme=warm] .home-module__media {
+  background: linear-gradient(170deg, #f5f3ee 0%, #eae7e1 60%, #e0dcd4 100%);
+  color: #6f665a;
+  box-shadow: inset 0 0 0 1px #23232314;
+}
+html.workspace-glass[data-ui-theme=warm] .home-module__media::after {
+  background: linear-gradient(180deg, #ffffff00 55%, #23232308), #ffffff0a;
+  box-shadow: inset 0 0 0 1px #23232312;
 }
 html.workspace-glass[data-ui-theme=warm] :is(.media-panel, .inspector-panel, .preset-panel) {
   --studio-ink: #232323;
