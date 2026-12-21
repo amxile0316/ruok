@@ -82,6 +82,7 @@ export type BilibiliWorkStat = {
   bvid: string;
   title: string;
   publishedAt: string;
+  durationSec: number | null;
   ownerMid: string;
   ownerName: string;
   viewsTotal: number | null;
@@ -129,6 +130,7 @@ async function workStatOnce(ref: string, http: HttpText): Promise<BilibiliWorkSt
       bvid?: string;
       title?: string;
       pubdate?: number;
+      duration?: number;
       owner?: { mid?: number; name?: string };
       stat?: Record<string, unknown>;
     };
@@ -145,6 +147,7 @@ async function workStatOnce(ref: string, http: HttpText): Promise<BilibiliWorkSt
     bvid: data.bvid || ref,
     title: data.title || '',
     publishedAt: typeof data.pubdate === 'number' ? new Date(data.pubdate * 1000).toISOString() : '',
+    durationSec: typeof data.duration === 'number' && Number.isFinite(data.duration) && data.duration >= 0 ? Math.round(data.duration) : null,
     ownerMid: data.owner?.mid === undefined ? '' : String(data.owner.mid),
     ownerName: data.owner?.name || '',
     viewsTotal: count(stat.view),

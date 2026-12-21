@@ -465,6 +465,31 @@ html[data-ui-theme=warm] .topics-evidence__link { color: var(--ruok-accent-text)
 .topics-evidence__comments em,
 .topics-evidence__topics em { font-style: normal; font-size: 11px; color: var(--ruok-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* 评论区未解决问题 → 缺口选题（2026-12-21） */
+.topics-gaps { display: grid; gap: 6px; padding: 8px 9px; border: 1px solid var(--tp-rim); border-radius: var(--rk-r-2, 6px); background: var(--ruok-accent-soft); }
+.topics-gaps__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.topics-gaps__head .topics-hint { margin: 0; }
+.topics-gaps__list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.topics-gap {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--tp-line-2);
+  border-radius: var(--rk-r-2, 6px);
+  background: var(--tp-field);
+  color: var(--ruok-ink-2);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.topics-gap:hover,
+.topics-gap:focus-visible { border-color: var(--ruok-accent); color: var(--ruok-ink); }
+.topics-gap span { min-width: 0; font-size: 12px; line-height: 1.55; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topics-gap em { flex: none; font-style: normal; font-size: 11px; color: var(--ruok-muted); }
+
 @media (max-width: 640px) {
   .topics-page { padding: 24px 16px 40px; }
   .topics-head { flex-direction: column; }

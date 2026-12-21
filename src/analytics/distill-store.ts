@@ -7,6 +7,7 @@ import type {YouTubeDistillResult} from './metrics-client.ts'
 
 export const DISTILL_STORAGE = 'ruok.metrics.youtube-distill.v1'
 export const DISTILL_INPUT_STORAGE = 'ruok.metrics.youtube-distill-last.v1'
+export const BILIBILI_DISTILL_INPUT_STORAGE = 'ruok.metrics.bilibili-distill-last.v1'
 /** 本机最多保留最近几次蒸馏，够切换对比又不至于把 localStorage 撑满。 */
 export const MAX_DISTILL_HISTORY = 5
 
@@ -97,12 +98,12 @@ export function clearDistillResult(storage?: StorageLike) {
 const clampDistillLimit = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(50, Math.max(5, Math.round(value))) : 30
 
-/** 读取上次蒸馏输入；没有或格式损坏时返回 null，不抛错。 */
-export function loadDistillInput(storage?: StorageLike): DistillInput | null {
+/** 读取某个平台上次蒸馏输入；没有或格式损坏时返回 null，不抛错。 */
+function loadInputOf(key: string, storage?: StorageLike): DistillInput | null {
   const store = storageOf(storage)
   if (!store) return null
   try {
-    const raw = store.getItem(DISTILL_INPUT_STORAGE)
+    const raw = store.getItem(key)
     if (!raw) return null
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return null
@@ -115,13 +116,33 @@ export function loadDistillInput(storage?: StorageLike): DistillInput | null {
   }
 }
 
-/** 记住上次蒸馏输入；频道为空时不覆盖已有记录。 */
-export function saveDistillInput(input: DistillInput, storage?: StorageLike) {
+/** 记住某个平台上次蒸馏输入；频道为空时不覆盖已有记录。 */
+function saveInputOf(key: string, input: DistillInput, storage?: StorageLike) {
   const store = storageOf(storage)
   if (!store) return
   const channels = typeof input.channels === 'string' ? input.channels.trim() : ''
   if (!channels) return
   try {
-    store.setItem(DISTILL_INPUT_STORAGE, JSON.stringify({channels, limit: clampDistillLimit(input.limit)}))
+    store.setItem(key, JSON.stringify({channels, limit: clampDistillLimit(input.limit)}))
   } catch { /* 存不下只影响下次自动带出 */ }
+}
+
+/** 读取上次 YouTube 蒸馏输入；没有或格式损坏时返回 null，不抛错。 */
+export function loadDistillInput(storage?: StorageLike): DistillInput | null {
+  return loadInputOf(DISTILL_INPUT_STORAGE, storage)
+}
+
+/** 记住上次 YouTube 蒸馏输入；频道为空时不覆盖已有记录。 */
+export function saveDistillInput(input: DistillInput, storage?: StorageLike) {
+  saveInputOf(DISTILL_INPUT_STORAGE, input, storage)
+}
+
+/** 读取上次 B 站 UP 主蒸馏输入。 */
+export function loadBilibiliDistillInput(storage?: StorageLike): DistillInput | null {
+  return loadInputOf(BILIBILI_DISTILL_INPUT_STORAGE, storage)
+}
+
+/** 记住上次 B 站 UP 主蒸馏输入。 */
+export function saveBilibiliDistillInput(input: DistillInput, storage?: StorageLike) {
+  saveInputOf(BILIBILI_DISTILL_INPUT_STORAGE, input, storage)
 }

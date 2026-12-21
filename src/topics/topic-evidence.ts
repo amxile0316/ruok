@@ -7,7 +7,8 @@
  * 纯函数模块：不访问网络、不读写 localStorage，方便单测，也供页面按需调用。
  * 不依赖 Monid / popost 等第三方数据服务，不复制 viral-topic-distill 代码。
  */
-import type {TopicInsight} from './topic-generator.ts'
+import type {TopicInsight, TopicInsightGap} from './topic-generator.ts'
+import {detectUnresolvedQuestions} from './topic-gaps.ts'
 
 export type EvidenceVideo = {
   readonly platform: string
@@ -41,7 +42,7 @@ export type EvidenceTopicIdea = {
   readonly format?: string
 }
 
-export type EvidenceSource = 'import' | 'youtube-comments'
+export type EvidenceSource = 'import' | 'youtube-comments' | 'reddit'
 
 export type EvidencePack = {
   readonly version: 1
@@ -81,6 +82,32 @@ export type YouTubeCommentsResult = {
     likes: number | null
     author: string
     publishedAt: string
+  }>
+  warnings: string[]
+}
+
+export type RedditEvidenceResult = {
+  generatedAt: string
+  targets: Array<{kind: 'subreddit' | 'post'; value: string}>
+  posts: Array<{
+    id: string
+    title: string
+    subreddit: string
+    author: string
+    score: number | null
+    comments: number | null
+    createdAt: string
+    url: string
+  }>
+  comments: Array<{
+    id: string
+    postId: string
+    postTitle: string
+    postUrl: string
+    text: string
+    score: number | null
+    author: string
+    createdAt: string
   }>
   warnings: string[]
 }
@@ -786,11 +813,45 @@ export function packFromYouTubeComments(result: YouTubeCommentsResult, options: 
   }, options)
 }
 
+/** 把 Reddit 公开热帖/评论结果转成统一证据包；社区热帖当爆款样本，帖子评论当评论证据。 */
+export function packFromReddit(result: RedditEvidenceResult, options: EvidenceParseOptions = {}): EvidencePack {
+  const videos: EvidenceVideo[] = result.posts.slice(0, MAX_VIDEOS).map(post => ({
+    platform: 'reddit',
+    title: post.title || `Reddit 帖子 ${post.id}`,
+    url: post.url,
+    channel: post.subreddit ? `r/${post.subreddit}` : '',
+    views: null,
+    likes: post.score,
+    comments: post.comments,
+    publishedAt: post.createdAt,
+  }))
+  const comments: EvidenceComment[] = result.comments.slice(0, MAX_COMMENTS).map(comment => ({
+    text: comment.text.slice(0, MAX_TEXT),
+    likes: comment.score,
+    ...(comment.author ? {author: comment.author.slice(0, 80)} : {}),
+    ...(comment.postTitle ? {videoTitle: comment.postTitle.slice(0, 200)} : {}),
+    ...(comment.postUrl ? {videoUrl: comment.postUrl} : {}),
+    ...(comment.createdAt ? {publishedAt: comment.createdAt.slice(0, 40)} : {}),
+  }))
+  const targets = result.targets.map(target => target.kind === 'subreddit' ? `r/${target.value}` : target.value).join('、')
+  return buildPack({
+    name: options.fileName ?? `Reddit · ${targets || `${videos.length + comments.length} 条样本`}`.slice(0, 120),
+    source: 'reddit',
+    sourceLabel: 'Reddit 公开热帖/评论',
+    summary: `来自 ${videos.length} 个 Reddit 帖子/社区样本、${comments.length} 条公开评论`,
+    videos,
+    comments,
+    voiceGroups: [],
+    warnings: result.warnings,
+  }, options)
+}
+
 /** 把导入/评论证据包压成智能选题可消费的 TopicInsight；没有可用数据时返回 null。 */
 export function insightFromEvidencePack(pack: EvidencePack): TopicInsight | null {
   if (!pack.videos.length && !pack.comments.length && !pack.voiceGroups.length && !pack.keywords.length) return null
   const channels = [...new Set(pack.videos.map(video => video.channel).filter(Boolean))].slice(0, 8)
   const source = `${pack.sourceLabel} · ${pack.name}${pack.videos.length ? ` · ${pack.videos.length} 条爆款` : ''}${pack.comments.length ? ` · ${pack.comments.length} 条评论` : ''}`
+  const gaps = detectUnresolvedQuestions(pack.comments)
   return {
     source: source.slice(0, 300),
     channels,
@@ -817,6 +878,7 @@ export function insightFromEvidencePack(pack: EvidencePack): TopicInsight | null
         }
       : {}),
     ...(pack.voiceGroups.length ? {voiceGroups: pack.voiceGroups.slice(0, 8)} : {}),
+    ...(gaps.length ? {gaps} : {}),
   }
 }
 
@@ -850,6 +912,15 @@ export function mergeTopicInsights(...inputs: Array<TopicInsight | null | undefi
     }
   }
   const voiceGroups = [...groupMap.values()].slice(0, 10)
+  const gapMap = new Map<string, TopicInsightGap>()
+  for (const item of list) {
+    for (const gap of item.gaps ?? []) {
+      const key = gap.question.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '')
+      const current = gapMap.get(key)
+      if (!current || (gap.likes ?? -1) > (current.likes ?? -1)) gapMap.set(key, gap)
+    }
+  }
+  const gaps = [...gapMap.values()].sort((a, b) => (b.likes ?? -1) - (a.likes ?? -1)).slice(0, 10)
   return {
     source: list.map(item => item.source).join(' + ').slice(0, 300),
     channels,
@@ -858,5 +929,6 @@ export function mergeTopicInsights(...inputs: Array<TopicInsight | null | undefi
     bestBucket,
     ...(comments.length ? {comments} : {}),
     ...(voiceGroups.length ? {voiceGroups} : {}),
+    ...(gaps.length ? {gaps} : {}),
   }
 }

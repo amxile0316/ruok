@@ -1,8 +1,9 @@
 // Added by the RUOK fork on 2026-11-17: 智能选题 module page (local rules, no network).
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { insightFromEvidencePack, mergeTopicInsights, parseEvidencePack, type EvidencePack } from './topic-evidence'
+import { detectUnresolvedQuestions, generateGapTopics, type UnresolvedQuestion } from './topic-gaps'
 import { loadEvidencePacks, removeEvidencePack, saveEvidencePack } from './evidence-store'
-import { fetchYouTubeCommentEvidence } from './topic-evidence-client'
+import { fetchRedditEvidence, fetchYouTubeCommentEvidence } from './topic-evidence-client'
 import { Link, useNavigate } from 'react-router'
 import { Check, Copy, Lightbulb, MessageSquare, PenLine, RefreshCw, Sparkles, Trash2, TrendingUp, Upload } from 'lucide-react'
 import { TOPIC_ANGLES, TOPIC_PLATFORMS, generateTopics, insightFromDistill, type Topic, type TopicAngle, type TopicInsight, type TopicPlatform } from './topic-generator'
@@ -94,6 +95,10 @@ export default function TopicsPage() {
     try { return window.localStorage.getItem(YOUTUBE_KEY_STORAGE) ?? '' } catch { return '' }
   })
   const [ytBusy, setYtBusy] = useState(false)
+  const [redditTargets, setRedditTargets] = useState('')
+  const [redditPostLimit, setRedditPostLimit] = useState('10')
+  const [redditCommentLimit, setRedditCommentLimit] = useState('20')
+  const [redditBusy, setRedditBusy] = useState(false)
   const importFileRef = useRef<HTMLInputElement>(null)
   const handed = useRef(false)
 
@@ -143,6 +148,7 @@ export default function TopicsPage() {
     [evidencePacks, selectedEvidenceId],
   )
   const evidenceInsight = useMemo(() => (selectedPack ? insightFromEvidencePack(selectedPack) : null), [selectedPack])
+  const selectedGaps = useMemo(() => (selectedPack ? detectUnresolvedQuestions(selectedPack.comments) : []), [selectedPack])
   const activeInsight = useMemo(
     () => mergeTopicInsights(useInsight ? fullInsight : null, useEvidence ? evidenceInsight : null),
     [useInsight, fullInsight, useEvidence, evidenceInsight],
@@ -189,6 +195,19 @@ export default function TopicsPage() {
     setFocusVideoId('')
     regenerate(mergeTopicInsights(useInsight ? fullInsight : null, insightFromEvidencePack(pack)))
     flash(`已用证据包「${pack.name}」重算这一批`)
+  }
+
+  /** 评论区未解决问题直接转成选题：单条或整批（最多 10 条），依据引用问题原话与点赞数。 */
+  const generateFromGaps = (gaps: readonly UnresolvedQuestion[], label: string) => {
+    const topics = generateGapTopics(gaps, platform, angle, {limit: 10})
+    if (!topics.length) {
+      flash('没有识别到可转成选题的未解决问题')
+      return
+    }
+    setFocusVideoId('')
+    setSeed(current => current + 1)
+    setBatch(topics)
+    flash(label)
   }
 
   const importEvidenceText = (text: string, fileName?: string) => {
@@ -266,6 +285,37 @@ export default function TopicsPage() {
       setEvidenceNote(`YouTube 评论抓取失败：${error instanceof Error ? error.message : String(error)}`)
     } finally {
       setYtBusy(false)
+    }
+  }
+
+  /** 抓取 Reddit 公开热帖/一级评论：走本机服务端公开 JSON，不需要登录或 API Key。 */
+  const fetchReddit = async () => {
+    if (redditBusy) return
+    if (!redditTargets.trim()) {
+      setEvidenceNote('先贴 1–5 个 Reddit 社区名（r/xxx）或帖子链接，再抓取')
+      return
+    }
+    const postLimit = Math.min(25, Math.max(5, Math.round(Number(redditPostLimit) || 10)))
+    const commentLimit = Math.min(50, Math.max(5, Math.round(Number(redditCommentLimit) || 20)))
+    setRedditBusy(true)
+    setEvidenceNote('')
+    try {
+      const pack = await fetchRedditEvidence({targets: redditTargets, limit: postLimit, commentsLimit: commentLimit})
+      setRedditPostLimit(String(postLimit))
+      setRedditCommentLimit(String(commentLimit))
+      const packs = saveEvidencePack(pack)
+      applyEvidencePack(
+        pack,
+        packs,
+        pack.warnings.length
+          ? `已抓取 ${pack.videos.length} 个帖子/社区样本、${pack.comments.length} 条评论并带入选题；注意：${pack.warnings.join('；')}`
+          : `已抓取 ${pack.videos.length} 个帖子/社区样本、${pack.comments.length} 条公开评论并带入选题`,
+      )
+      flash(`已采集 ${pack.comments.length} 条 Reddit 评论`)
+    } catch (error) {
+      setEvidenceNote(`Reddit 采集失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setRedditBusy(false)
     }
   }
 
@@ -419,7 +469,7 @@ export default function TopicsPage() {
       kicker="选题 · 本机规则"
       title="智能选题"
       lede="给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲和建议内容形式。"
-      sublede="默认在本机按规则生成、不调用模型；接通模型 API 后可参考对标蒸馏或评论证据生成 10 条带依据选题，未接通或失败会自动回落。热点取词只读公开 RSS 标题；支持 YouTube 对标蒸馏、公开高赞评论、外部数据包（insights.json、CSV、Markdown 等）。不写稿、不发布。"
+      sublede="默认在本机按规则生成、不调用模型；接通模型 API 后可参考对标蒸馏或评论证据生成 10 条带依据选题，未接通或失败会自动回落。热点取词只读公开 RSS 标题；支持 YouTube / B 站对标蒸馏、YouTube 与 Reddit 公开评论、外部数据包（insights.json、CSV、Markdown 等）；评论里的提问会自动识别为「评论区未解决问题」，可一键变成回应这些问题的选题。不写稿、不发布。"
       actions={<PageHeaderLink to="/">返回首页</PageHeaderLink>}
     />
 
@@ -507,13 +557,13 @@ export default function TopicsPage() {
 
         <div className="topics-advanced">
           <p className="topics-advanced__head"><strong>可选依据</strong><span>补充对标蒸馏或评论证据后，可生成带依据的选题；只用关键词也能直接生成。</span></p>
-          <h2>对标依据（YouTube 蒸馏）</h2>
+          <h2>对标依据（频道 / UP 主蒸馏）</h2>
           <div className="topics-insight">
-            {!distill && <p className="topics-hint">还没有对标数据：先到 <Link className="topics-inline-link" to="/analytics?view=analysis">运营分析 → YouTube 对标频道蒸馏</Link> 跑一次，结果会自动保存在这里，最近 5 次都能在下面切换。</p>}
+            {!distill && <p className="topics-hint">还没有对标数据：先到 <Link className="topics-inline-link" to="/analytics?view=analysis">运营分析 → 对标频道蒸馏</Link> 跑一次（支持 YouTube 频道与 B 站 UP 主），结果会自动保存在这里，最近 5 次都能在下面切换。</p>}
             {distill && (
               <>
                 <div className="topics-insight__row">
-                  <span className="topics-tag">{fullInsight?.source ?? 'YouTube 对标蒸馏'} · {new Date(distill.savedAt).toLocaleDateString('zh-CN')}</span>
+                  <span className="topics-tag">{fullInsight?.source ?? '对标频道蒸馏'} · {new Date(distill.savedAt).toLocaleDateString('zh-CN')}</span>
                   <label className="topics-insight__toggle">
                     <input type="checkbox" checked={useInsight} onChange={toggleInsight} />带入选题
                   </label>
@@ -601,6 +651,34 @@ export default function TopicsPage() {
             <span className="topics-hint">只读公开一级评论，按点赞排序；最多 5 个视频 × 每视频 50 条，不抓楼中楼，也不会保存或展示 Key。</span>
           </div>
 
+          <div className="topics-evidence__subhead"><MessageSquare size={13} aria-hidden="true" />Reddit 公开热帖 / 评论（公开 JSON）</div>
+          <label className="topics-field">
+            <span>社区名或帖子链接（1–5 个，每行一个；社区取近一月热帖，帖子抓公开一级评论）</span>
+            <textarea
+              rows={2}
+              value={redditTargets}
+              onChange={event => setRedditTargets(event.target.value)}
+              placeholder={'r/LocalLLaMA\nhttps://www.reddit.com/r/SomeSub/comments/abc123/...'}
+              spellCheck={false}
+            />
+          </label>
+          <div className="topics-evidence__grid">
+            <label className="topics-field">
+              <span>每社区热帖数（5–25）</span>
+              <input type="number" min={5} max={25} value={redditPostLimit} onChange={event => setRedditPostLimit(event.target.value)} />
+            </label>
+            <label className="topics-field topics-evidence__limit">
+              <span>每帖评论（5–50）</span>
+              <input type="number" min={5} max={50} value={redditCommentLimit} onChange={event => setRedditCommentLimit(event.target.value)} />
+            </label>
+          </div>
+          <div className="topics-evidence__actions">
+            <button type="button" className="topics-btn topics-btn--ai" disabled={redditBusy} onClick={() => { void fetchReddit() }}>
+              <MessageSquare size={13} aria-hidden="true" />{redditBusy ? '抓取中…' : '抓取 Reddit 证据'}
+            </button>
+            <span className="topics-hint">不需要登录或 API Key；只读公开数据，最多 5 个目标；帖子评论会自动识别未解决问题。</span>
+          </div>
+
           <div className="topics-evidence__subhead"><Upload size={13} aria-hidden="true" />导入数据包</div>
           <textarea
             className="topics-evidence__paste"
@@ -626,7 +704,7 @@ export default function TopicsPage() {
               <Check size={13} aria-hidden="true" />解析并保存
             </button>
           </div>
-          <p className="topics-hint">支持 viral-topic-distill 的 insights.json、YouTube 评论原始 JSON、CSV（标题/评论列）、Markdown 笔记；只在本机解析、保存最近 5 份，不上传。</p>
+          <p className="topics-hint">支持 viral-topic-distill 的 insights.json、YouTube / Reddit 评论 JSON、CSV（标题/评论列）、Markdown 笔记；导入或抓取评论后会自动识别评论区未解决问题；只在本机解析、保存最近 5 份，不上传。</p>
           {evidenceNote && <p className="topics-evidence__note" role="status">{evidenceNote}</p>}
 
           {evidencePacks.length > 0 && (
@@ -682,6 +760,36 @@ export default function TopicsPage() {
                       ))}
                     </ul>
                   )}
+                  {selectedGaps.length > 0 && (
+                    <div className="topics-gaps">
+                      <div className="topics-gaps__head">
+                        <span className="topics-hint">评论区未解决问题 {selectedGaps.length} 条 · 点一条直接变成选题</span>
+                        <button
+                          type="button"
+                          className="topics-btn topics-btn--small"
+                          onClick={() => generateFromGaps(selectedGaps, `已把 ${Math.min(10, selectedGaps.length)} 个未解决问题变成选题`)}
+                        >
+                          <Sparkles size={12} aria-hidden="true" />一键全部出选题
+                        </button>
+                      </div>
+                      <ul className="topics-gaps__list">
+                        {selectedGaps.slice(0, 6).map((gap, index) => (
+                          <li key={`${index}-${gap.question}`}>
+                            <button
+                              type="button"
+                              className="topics-gap"
+                              title={`用这条评论问题出选题：${gap.question}`}
+                              onClick={() => generateFromGaps([gap], '已按这条评论区问题生成选题')}
+                            >
+                              <span>{gap.question}</span>
+                              <em>{gap.likes !== null ? `${fmtInsightViews(gap.likes)} 赞` : '赞数未知'}</em>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                      {selectedGaps.length > 6 && <p className="topics-hint">还有 {selectedGaps.length - 6} 条未解决问题，点「一键全部出选题」会按点赞顺序一起生成（最多 10 条）。</p>}
+                    </div>
+                  )}
                   {selectedPack.comments.length > 0 && (
                     <ul className="topics-evidence__comments">
                       {selectedPack.comments.slice(0, 4).map((comment, index) => (
@@ -705,7 +813,7 @@ export default function TopicsPage() {
                   {selectedPack.warnings.length > 0 && <p className="topics-trend__error" role="status">{selectedPack.warnings.join('；')}</p>}
                   <div className="topics-insight__actions">
                     <button type="button" className="topics-btn topics-btn--small" onClick={() => chooseEvidencePack(selectedPack.id)}>用这份证据重算这一批</button>
-                    <span className="topics-hint">{selectedPack.comments.length ? '规则/模型会优先把高赞评论与需求分组写成选题依据。' : '会按证据里的选题/爆款/原话生成带依据选题。'}</span>
+                    <span className="topics-hint">{selectedPack.comments.length ? '规则/模型会优先把高赞评论、未解决问题与需求分组写成选题依据。' : '会按证据里的选题/爆款/原话生成带依据选题。'}</span>
                   </div>
                 </div>
               )}

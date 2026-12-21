@@ -160,6 +160,7 @@ html[data-ui-theme=umbra] .an-kpis > div > b { color: var(--ruok-ink); }
 .an-tabs button { padding: 6px 12px; border: 1px solid var(--ruok-line-2); border-radius: 999px; background: transparent; color: var(--ruok-ink-2); font-size: 12px; cursor: pointer; transition: border-color var(--rk-dur-2, 180ms) var(--rk-ease, ease), color var(--rk-dur-2, 180ms) var(--rk-ease, ease), background-color var(--rk-dur-2, 180ms) var(--rk-ease, ease); }
 .an-tabs button:hover { border-color: var(--ruok-accent); color: var(--ruok-ink); }
 .an-tabs button[aria-pressed="true"] { border-color: var(--ruok-bronze-300); color: var(--ruok-accent-text); background: var(--ruok-accent-soft); }
+.an-distill .an-tabs button { display: inline-flex; align-items: center; gap: 5px; }
 .an-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .an-table th { padding: 8px 8px; text-align: left; font-weight: 500; color: var(--ruok-muted); background: var(--an-raise); border-bottom: 1px solid var(--ruok-line-2); }
 .an-table td { padding: 9px 8px; border-bottom: 1px solid var(--ruok-line); color: var(--ruok-ink-2); font-variant-numeric: tabular-nums; }

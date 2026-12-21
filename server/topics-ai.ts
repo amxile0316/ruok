@@ -113,6 +113,12 @@ const insightSchema = z.object({
     quotes: z.array(z.string().max(1200)).max(10),
     count: z.number(),
   })).max(10).optional(),
+  gaps: z.array(z.object({
+    question: z.string().max(1200),
+    likes: z.number().nullable(),
+    videoTitle: z.string().max(300).optional(),
+    videoUrl: z.string().max(600).optional(),
+  })).max(10).optional(),
 });
 
 const platformSchema = z.enum(['xiaohongshu', 'douyin', 'shipinhao', 'bilibili']);
@@ -182,6 +188,16 @@ function promptOf(input: {
         const from = comment.videoTitle ? `，来自《${comment.videoTitle}》` : '';
         lines.push(`  · 「${comment.text}」（${likes}${from}）`);
       }
+    }
+    const gaps = insight.gaps ?? [];
+    if (gaps.length) {
+      lines.push('- 评论区未解决的问题（提问/求助，优先用它们出选题）：');
+      for (const gap of gaps.slice(0, 10)) {
+        const likes = gap.likes !== null ? `${compactViews(gap.likes)} 赞` : '赞数未知';
+        const from = gap.videoTitle ? `，来自《${gap.videoTitle}》` : '';
+        lines.push(`  · 「${gap.question}」（${likes}${from}）`);
+      }
+      lines.push('- 至少一半选题要直接回应上面的未解决问题：标题直接回应问题，outline 给出可照做的答案，evidence 引用对应问题原话与点赞数。');
     }
     if (input.focusVideoId) {
       lines.push(`- 这次整批选题都要围绕爆款 [${input.focusVideoId}] 的同款思路来做，并在 evidence 里引用它的标题与数据。`);

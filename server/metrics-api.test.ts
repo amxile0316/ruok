@@ -115,6 +115,42 @@ test('YouTube 评论证据接口：POST /api/metrics/youtube/comments 已接通�
   }
 });
 
+test('B 站 UP 主蒸馏接口：POST /api/metrics/bilibili/distill 已接通，没贴 UP 主直接返回中文 400', async () => {
+  const f = fixture();
+  const server = http.createServer((req, res) => void standardApi(req, res, () => { res.statusCode = 404; res.end(); }));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const bad = await fetch(`${base}/api/metrics/bilibili/distill`, { method: 'POST', body: JSON.stringify({ channels: '  ' }) });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, /没有可蒸馏的 B 站 UP 主/);
+    const wrongMethod = await fetch(`${base}/api/metrics/bilibili/distill`);
+    assert.equal(wrongMethod.status, 404);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    f.done();
+  }
+});
+
+test('Reddit 证据接口：POST /api/metrics/reddit/evidence 已接通，空目标直接返回中文 400', async () => {
+  const f = fixture();
+  const server = http.createServer((req, res) => void standardApi(req, res, () => { res.statusCode = 404; res.end(); }));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const bad = await fetch(`${base}/api/metrics/reddit/evidence`, { method: 'POST', body: JSON.stringify({ targets: '  ' }) });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, /没有可采集的 Reddit 社区或帖子/);
+    const wrongMethod = await fetch(`${base}/api/metrics/reddit/evidence`);
+    assert.equal(wrongMethod.status, 404);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    f.done();
+  }
+});
+
 test('账号粉丝写入：同日同平台覆盖、平台归一、非法日期 400', async () => {
   const f = fixture();
   const server = http.createServer((req, res) => void standardApi(req, res, () => { res.statusCode = 404; res.end(); }));

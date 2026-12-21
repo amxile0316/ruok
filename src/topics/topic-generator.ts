@@ -35,6 +35,16 @@ export type TopicInsight = {
     readonly quotes: readonly string[]
     readonly count: number
   }[]
+  /** 评论区里识别出的未解决问题（提问/求助），可直接转成缺口选题。 */
+  readonly gaps?: readonly TopicInsightGap[]
+}
+
+/** 评论区里尚未解决的问题：原话、点赞数与来源视频。 */
+export type TopicInsightGap = {
+  readonly question: string
+  readonly likes: number | null
+  readonly videoTitle?: string
+  readonly videoUrl?: string
 }
 
 export type Topic = {
@@ -251,8 +261,11 @@ export function insightFromDistill(result: YouTubeDistillResult): TopicInsight |
     }
   }
   if (!channels.length && !viral.length && !keywords.length) return null
+  const bilibili = result.platform === 'bilibili'
   return {
-    source: `YouTube 对标蒸馏 · ${channels.length} 个频道 ${sampled} 条作品`,
+    source: bilibili
+      ? `B 站 UP 主蒸馏 · ${channels.length} 个 UP 主 ${sampled} 条作品`
+      : `YouTube 对标蒸馏 · ${channels.length} 个频道 ${sampled} 条作品`,
     channels: channels.map(channel => channel.title),
     viral,
     keywords,

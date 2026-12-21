@@ -1,15 +1,16 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {Link, useLocation, useNavigate} from 'react-router'
 import {attribute,captureMetrics,emptyWork,METRICS_STALE_DAYS,metricsOf,parseCsv,pendingMetrics,PLATFORMS,staleWorks,summarize,suggestions,trend,type Work} from './model.ts'
-import {fetchFollowers,fetchWorks,saveFollowers,collectFromPlatform,loginXiaohongshu,distillYouTubeChannels,type FollowerPoint,type YouTubeDistillResult} from './metrics-client.ts'
+import {fetchFollowers,fetchWorks,saveFollowers,collectFromPlatform,loginXiaohongshu,distillYouTubeChannels,distillBilibiliChannels,type FollowerPoint,type YouTubeDistillResult} from './metrics-client.ts'
 import {takeAnalyticsHandoff,topicsHandoffFromWork,writeTopicsHandoff,type AnalyticsHandoff} from '@/workspace/handoff'
 import {useOperations} from '@/operations/useOperations.ts'
 import {appendProfileMemory} from '@/operations/model.ts'
 import {PageHeader, PageHeaderLink} from '@/workspace/PageHeader'
 import PlatformSelect from '@/workspace/PlatformSelect'
+import BrandIcon from '@/workspace/BrandIcon'
 import BoardPanel from './BoardPanel.tsx'
 import {collectPlatformName,describeCollectConfig,describeDailyRun,describeStoredOutcome,loadDailyCollectConfigs,loadDailyCollectLastRun,mergeDailyOutcomes,removeDailyCollectConfig,runDailyCollect,saveDailyCollectConfig,saveDailyCollectLastRun,summarizeDailyCollect,type DailyCollectConfig,type DailyCollectOutcome,type StoredDailyRun} from './daily-collect.ts'
-import {loadDistillInput,saveDistillInput,saveDistillResult} from './distill-store.ts'
+import {loadDistillInput,saveDistillInput,loadBilibiliDistillInput,saveBilibiliDistillInput,saveDistillResult} from './distill-store.ts'
 import './analytics.css'
 
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`
@@ -116,8 +117,11 @@ export default function AnalyticsPage() {
   const [dailyLast, setDailyLast] = useState<StoredDailyRun | null>(() => loadDailyCollectLastRun())
   const [dailyEdit, setDailyEdit] = useState<{platform: DailyCollectConfig['platform']; targets: string; uid: string} | null>(null)
   const [dailyRetry, setDailyRetry] = useState<DailyCollectConfig['platform'] | ''>('')
+  const [distillPlatform, setDistillPlatform] = useState<'youtube' | 'bilibili'>('youtube')
   const [distillChannels, setDistillChannels] = useState(() => loadDistillInput()?.channels ?? '')
   const [distillLimit, setDistillLimit] = useState(() => loadDistillInput()?.limit ?? 30)
+  const [biliDistillChannels, setBiliDistillChannels] = useState(() => loadBilibiliDistillInput()?.channels ?? '')
+  const [biliDistillLimit, setBiliDistillLimit] = useState(() => loadBilibiliDistillInput()?.limit ?? 30)
   const [distilling, setDistilling] = useState(false)
   const [distillNote, setDistillNote] = useState('')
   const [distillResult, setDistillResult] = useState<YouTubeDistillResult | null>(null)
@@ -516,28 +520,32 @@ export default function AnalyticsPage() {
     setCollectDraft({platform, targets: saved?.targets ?? '', uid: saved?.uid ?? ''})
   }
 
-  /** 对标频道蒸馏：只读频道最近公开作品，按分档算播放中位数、标题句式与跨频道爆款榜，不写运营库。 */
+  /** 对标蒸馏：YouTube 走官方 Data API，B 站走公开接口；只读最近公开作品，按分档算中位数、标题句式与跨频道/UP 主爆款榜，不写运营库。 */
   const submitDistill = async () => {
     if (distilling) return
-    const channels = distillChannels.trim()
-    if (!channels) return flash('先贴至少一个 YouTube 对标频道链接、@handle 或频道 ID')
-    const limit = Math.min(50, Math.max(5, Math.round(distillLimit || 30)))
+    const bilibili = distillPlatform === 'bilibili'
+    const channels = (bilibili ? biliDistillChannels : distillChannels).trim()
+    if (!channels) return flash(bilibili ? '先贴至少一个 B 站 UP 主空间链接或 UID' : '先贴至少一个 YouTube 对标频道链接、@handle 或频道 ID')
+    const limit = Math.min(50, Math.max(5, Math.round((bilibili ? biliDistillLimit : distillLimit) || 30)))
     setDistilling(true)
     setDistillNote('')
     try {
-      if (youtubeKey.trim()) {
+      if (!bilibili && youtubeKey.trim()) {
         try { localStorage.setItem(YOUTUBE_KEY_STORAGE, youtubeKey.trim()) } catch { /* 存不了就只用于这一次 */ }
       }
-      const result = await distillYouTubeChannels({
-        channels,
-        limit,
-        ...(youtubeKey.trim() ? {apiKey: youtubeKey.trim()} : {}),
-      })
+      const result = bilibili
+        ? await distillBilibiliChannels({channels, limit})
+        : await distillYouTubeChannels({
+            channels,
+            limit,
+            ...(youtubeKey.trim() ? {apiKey: youtubeKey.trim()} : {}),
+          })
       setDistillResult(result)
-      saveDistillInput({channels, limit})
+      if (bilibili) saveBilibiliDistillInput({channels, limit})
+      else saveDistillInput({channels, limit})
       saveDistillResult(result)
       const sampled = result.channels.reduce((sum, channel) => sum + channel.sampled, 0)
-      const head = `蒸馏 ${result.channels.length} 个频道、${sampled} 条作品，爆款榜 ${result.viral.length} 条（已存为智能选题的对标依据）`
+      const head = `蒸馏 ${result.channels.length} 个${bilibili ? ' UP 主' : '频道'}、${sampled} 条作品，爆款榜 ${result.viral.length} 条（已存为智能选题的对标依据）`
       setDistillNote([head, ...result.warnings.slice(0, 3)].join(' · '))
       flash(head)
     } catch (failure) {
@@ -968,34 +976,46 @@ export default function AnalyticsPage() {
       </section>
 
       <section className="an-panel an-distill">
-        <div className="an-panel__head"><h2>YouTube 对标频道蒸馏</h2><span className="an-hint">贴对标频道链接、@handle 或频道 ID（每行一个，最多 5 个）；只读频道最近公开作品，按时长分档算播放中位数、标题句式与高频词，并排出跨频道爆款榜；与上方共用 YouTube API Key，不走第三方数据服务</span></div>
+        <div className="an-panel__head"><h2>{distillPlatform === 'bilibili' ? 'B 站对标 UP 主蒸馏' : 'YouTube 对标频道蒸馏'}</h2><span className="an-hint">{distillPlatform === 'bilibili' ? '贴 UP 主空间链接（如 https://space.bilibili.com/123456）或纯数字 UID（每行一个，最多 5 个）；只读最近公开作品，按时长分档算播放中位数、标题句式与高频词，并排出跨 UP 主爆款榜；公开接口不需要登录或 API Key，不走第三方数据服务' : '贴对标频道链接、@handle 或频道 ID（每行一个，最多 5 个）；只读频道最近公开作品，按时长分档算播放中位数、标题句式与高频词，并排出跨频道爆款榜；与上方共用 YouTube API Key，不走第三方数据服务'}</span></div>
+        <div className="an-tabs" role="group" aria-label="蒸馏平台">
+          <button type="button" aria-pressed={distillPlatform === 'youtube'} onClick={() => setDistillPlatform('youtube')}><BrandIcon id="youtube" size={14} /> YouTube</button>
+          <button type="button" aria-pressed={distillPlatform === 'bilibili'} onClick={() => setDistillPlatform('bilibili')}><BrandIcon id="bilibili" size={14} /> B 站</button>
+        </div>
         <div className="an-fields">
-          <label className="an-field"><span>采样作品数（每频道 5–50）</span>
+          <label className="an-field"><span>采样作品数（每{distillPlatform === 'bilibili' ? '个 UP 主' : '频道'} 5–50）</span>
             <input
               type="number"
               min={5}
               max={50}
-              value={distillLimit}
-              onChange={event => setDistillLimit(Number(event.target.value))}
+              value={distillPlatform === 'bilibili' ? biliDistillLimit : distillLimit}
+              onChange={event => {
+                const value = Number(event.target.value)
+                if (distillPlatform === 'bilibili') setBiliDistillLimit(value)
+                else setDistillLimit(value)
+              }}
             />
           </label>
         </div>
-        <label className="an-field"><span>对标频道（每行一个）</span>
+        <label className="an-field"><span>{distillPlatform === 'bilibili' ? '对标 UP 主（每行一个）' : '对标频道（每行一个）'}</span>
           <textarea
             rows={2}
-            value={distillChannels}
-            placeholder={'https://www.youtube.com/@handle\n@another-handle 或 UC 开头的频道 ID'}
-            onChange={event => setDistillChannels(event.target.value)}
+            value={distillPlatform === 'bilibili' ? biliDistillChannels : distillChannels}
+            placeholder={distillPlatform === 'bilibili' ? 'https://space.bilibili.com/123456\n或纯数字 UID' : 'https://www.youtube.com/@handle\n@another-handle 或 UC 开头的频道 ID'}
+            onChange={event => {
+              const value = event.target.value
+              if (distillPlatform === 'bilibili') setBiliDistillChannels(value)
+              else setDistillChannels(value)
+            }}
           />
         </label>
         <div className="an-form__actions">
           <button type="button" className="an-btn an-btn--primary" disabled={distilling} onClick={() => { void submitDistill() }}>
             {distilling ? '蒸馏中…' : '开始蒸馏'}
           </button>
-          <span className="an-hint">上次填的频道与采样数会自动记住，下次打开直接带出。</span>
+          <span className="an-hint">上次填的{distillPlatform === 'bilibili' ? ' UP 主' : '频道'}与采样数会自动记住，下次打开直接带出。</span>
         </div>
         {distillNote && <p className="an-hint">{distillNote}</p>}
-        {!distillResult && <p className="an-hint">分档播放中位数比平均数更稳，避免一条爆款拉偏；播放量来自 YouTube Data API，收藏与转发官方不公开。</p>}
+        {!distillResult && <p className="an-hint">{distillPlatform === 'bilibili' ? '分档播放中位数比平均数更稳，避免一条爆款拉偏；B 站数据来自公开接口（不需要登录），只取最近公开作品的播放、点赞、评论与时长。' : '分档播放中位数比平均数更稳，避免一条爆款拉偏；播放量来自 YouTube Data API，收藏与转发官方不公开。'}</p>}
         {distillResult && (
           <div className="an-distill__result">
             <div className="an-distill__channels">
@@ -1006,7 +1026,7 @@ export default function AnalyticsPage() {
                     <header className="an-distill__cardhead">
                       <div>
                         <h3>{channel.title}</h3>
-                        <span className="an-hint">{channel.channelId} · 粉丝 {fmtCount(channel.subscribers)} · 采样 {channel.sampled}{channel.videoCount !== null ? `/${channel.videoCount}` : ''} 条</span>
+                        <span className="an-hint">{distillResult.platform === 'bilibili' ? `UID ${channel.channelId}` : channel.channelId} · 粉丝 {fmtCount(channel.subscribers)} · 采样 {channel.sampled}{channel.videoCount !== null ? `/${channel.videoCount}` : ''} 条</span>
                       </div>
                       <div className="an-distill__kpi">
                         <span>播放中位数<b>{fmtCount(channel.medianViews)}</b></span>
@@ -1037,9 +1057,9 @@ export default function AnalyticsPage() {
                 )
               })}
             </div>
-            <h3 className="an-distill__subhead">爆款榜 · 跨频道播放前 {distillResult.viral.length}</h3>
+            <h3 className="an-distill__subhead">爆款榜 · 跨频道/UP 主播放前 {distillResult.viral.length}</h3>
             <table className="an-table an-distill__viral">
-              <thead><tr><th>#</th><th>标题</th><th>频道</th><th>时长</th><th>播放</th><th>点赞</th><th>评论</th><th>相对中位数</th><th>发布</th></tr></thead>
+              <thead><tr><th>#</th><th>标题</th><th>频道 / UP 主</th><th>时长</th><th>播放</th><th>点赞</th><th>评论</th><th>相对中位数</th><th>发布</th></tr></thead>
               <tbody>
                 {distillResult.viral.map((video, index) => (
                   <tr key={video.videoId} className={index === 0 ? 'is-best' : undefined}>

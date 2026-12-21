@@ -245,6 +245,8 @@ export type YouTubeViralVideo = DistillVideo & {
 export type YouTubeDistillResult = {
   generatedAt: string
   limit: number
+  /** 蒸馏来源平台；旧数据没有这个字段时按 YouTube 处理。 */
+  platform?: 'youtube' | 'bilibili'
   channels: YouTubeDistillChannel[]
   viral: YouTubeViralVideo[]
   warnings: string[]
@@ -262,5 +264,20 @@ export async function distillYouTubeChannels(
   })
   const data = await response.json() as {ok?: boolean; result?: YouTubeDistillResult; error?: string}
   if (!response.ok || !data.ok || !data.result) throw Error(data.error || '频道蒸馏没有返回结果')
+  return data.result
+}
+
+/** B 站对标 UP 主蒸馏：公开接口，不需要 API Key；结果结构与 YouTube 蒸馏一致。 */
+export async function distillBilibiliChannels(
+  input: {channels: string; limit?: number},
+  fetchImpl: FetchLike = fetch,
+): Promise<YouTubeDistillResult> {
+  const response = await fetchImpl('/api/metrics/bilibili/distill', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(input),
+  })
+  const data = await response.json() as {ok?: boolean; result?: YouTubeDistillResult; error?: string}
+  if (!response.ok || !data.ok || !data.result) throw Error(data.error || 'UP 主蒸馏没有返回结果')
   return data.result
 }

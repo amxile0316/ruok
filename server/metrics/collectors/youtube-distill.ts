@@ -184,6 +184,8 @@ export type ViralVideo = DistillVideo & {
 export type DistillResult = {
   generatedAt: string;
   limit: number;
+  /** 蒸馏来源平台；旧数据没有这个字段时按 YouTube 处理。 */
+  platform?: 'youtube' | 'bilibili';
   channels: ChannelDistillation[];
   viral: ViralVideo[];
   warnings: string[];
@@ -395,6 +397,7 @@ export async function distillYouTubeChannels(input: DistillYouTubeInput = {}): P
   return {
     generatedAt: new Date().toISOString(),
     limit,
+    platform: 'youtube',
     channels,
     viral: viralCandidates.slice(0, MAX_VIRAL_VIDEOS),
     warnings,

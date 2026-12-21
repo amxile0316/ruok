@@ -195,6 +195,35 @@ test('模型生成选题：评论证据与需求分组进入 prompt，返回内�
   });
 });
 
+test('评论区未解决问题进入 prompt：模型被要求优先回应提问并引用原话', async () => {
+  await fixture(kimiConfig(), async () => {
+    let prompt = '';
+    const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+      prompt = JSON.parse(String(init?.body)).messages[0].content;
+      return Response.json({ choices: [{ message: { content: JSON.stringify({
+        topics: [{ title: '回答评论区的问题', hook: '评论区都在问', outline: ['一', '二', '三'], evidence: '评论区未解决「提示词到底怎么写？」' }],
+      }) } }] });
+    }) as typeof fetch;
+    const insightWithGaps: TopicInsight = {
+      ...insight(),
+      gaps: [
+        { question: '提示词到底怎么写才能稳定出片？', likes: 128, videoTitle: 'The Most Insane AI Film', videoUrl: 'https://www.youtube.com/watch?v=v1' },
+        { question: '配音怎么调自然？', likes: null },
+      ],
+    };
+    const result = await generateTopicsWithAi(
+      { keyword: 'AI 视频', platform: 'xiaohongshu', angle: 'checklist', insight: insightWithGaps, seed: 11 },
+      { store: { read: async () => 'fixture-key', write: async () => {}, remove: async () => {} }, fetcher },
+    );
+    assert.match(prompt, /评论区未解决的问题（提问\/求助，优先用它们出选题）/);
+    assert.match(prompt, /「提示词到底怎么写才能稳定出片？」（128 赞，来自《The Most Insane AI Film》）/);
+    assert.match(prompt, /「配音怎么调自然？」（赞数未知）/);
+    assert.match(prompt, /至少一半选题要直接回应上面的未解决问题/);
+    assert.equal(result.topics.length, 1);
+    assert.match(String(result.topics[0].evidence), /评论区未解决/);
+  });
+});
+
 test('模型返回的 JSON 容错：代码围栏/数组根/缺依据时用本机依据补齐，坏内容报中文错误', () => {
   const base = { keyword: 'AI 视频', platform: 'douyin' as const, angle: 'pitfall' as const, insight: insight(), seed: 3 };
   const fenced = '```json\n' + JSON.stringify({

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {generateTopics, insightFromDistill, pickEvidence, suggestedTopicFormat, type TopicInsight} from './topic-generator.ts'
-import {DISTILL_INPUT_STORAGE, DISTILL_STORAGE, clearDistillResult, loadDistillHistory, loadDistillInput, loadDistillResult, saveDistillInput, saveDistillResult} from '../analytics/distill-store.ts'
+import {BILIBILI_DISTILL_INPUT_STORAGE, DISTILL_INPUT_STORAGE, DISTILL_STORAGE, clearDistillResult, loadBilibiliDistillInput, loadDistillHistory, loadDistillInput, loadDistillResult, saveBilibiliDistillInput, saveDistillInput, saveDistillResult} from '../analytics/distill-store.ts'
 import type {YouTubeDistillResult} from '../analytics/metrics-client.ts'
 
 function memoryStorage(seed: Record<string, string> = {}) {
@@ -62,6 +62,15 @@ test('不传对标依据时：仍按规则生成 6 条，选题不带依据', ()
   const topics = generateTopics('口播录制', 'xiaohongshu', 'checklist', 1)
   assert.equal(topics.length, 6)
   assert.ok(topics.every(topic => !('evidence' in topic)))
+})
+
+test('蒸馏来源标签：B 站 UP 主蒸馏使用自己的来源文案，旧数据仍按 YouTube 显示', () => {
+  const youtube = insightFromDistill(distill())
+  assert.equal(youtube?.source, 'YouTube 对标蒸馏 · 2 个频道 20 条作品')
+  const bilibili = insightFromDistill({ ...distill(), platform: 'bilibili' })
+  assert.equal(bilibili?.source, 'B 站 UP 主蒸馏 · 2 个 UP 主 20 条作品')
+  const topics = generateTopics('AI 视频', 'bilibili', 'tutorial', 2, bilibili)
+  assert.ok(topics.every(topic => String(topic.evidence).includes('对标爆款')))
 })
 
 test('蒸馏压成选题依据：高频词跨频道合并排序、最佳档位取有效中位数最高的一档', () => {
@@ -210,6 +219,19 @@ test('蒸馏输入记忆：频道与采样数可读回，采样数夹在 5–50�
   assert.equal(loadDistillInput(storage), null)
   storage.setItem(DISTILL_INPUT_STORAGE, JSON.stringify({channels: '', limit: 10}))
   assert.equal(loadDistillInput(storage), null)
+})
+
+test('B 站蒸馏输入与 YouTube 分开记住：互不覆盖，采样数同样夹在 5–50', () => {
+  const storage = memoryStorage()
+  saveDistillInput({channels: '@yt', limit: 20}, storage)
+  saveBilibiliDistillInput({channels: 'https://space.bilibili.com/123456', limit: 99}, storage)
+  assert.deepEqual(loadDistillInput(storage), {channels: '@yt', limit: 20})
+  assert.deepEqual(loadBilibiliDistillInput(storage), {channels: 'https://space.bilibili.com/123456', limit: 50})
+  // 再存 YouTube 不影响 B 站输入
+  saveDistillInput({channels: '@yt2', limit: 10}, storage)
+  assert.deepEqual(loadBilibiliDistillInput(storage), {channels: 'https://space.bilibili.com/123456', limit: 50})
+  storage.setItem(BILIBILI_DISTILL_INPUT_STORAGE, '{broken')
+  assert.equal(loadBilibiliDistillInput(storage), null)
 })
 
 test('对标依据按关键词匹配挑选，选题卡附原视频链接；一键用这条出同款时整批引用指定爆款', () => {
