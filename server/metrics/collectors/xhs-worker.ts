@@ -22,7 +22,7 @@ try {
     for (const [index, ref] of input.refs.entries()) {
       if (index > 0) await pause(3000);
       try {
-        notes.push({ ref, stat: await browser.noteStat(ref) });
+        notes.push({ ref, stat: await browser.noteStat(ref, { comments: input.comments, commentsLimit: input.commentsLimit }) });
       } catch (error) {
         notes.push({ ref, error: messageOf(error) });
       }

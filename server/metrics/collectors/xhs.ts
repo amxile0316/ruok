@@ -11,6 +11,17 @@ import { spawnWorker } from './browser-worker.ts';
 
 export type XhsRef = { noteId: string; url: string };
 
+/** 小红书笔记页首屏已渲染的公开评论（不滚动加载更多、不调签名接口）。 */
+export type XhsCommentStat = {
+  id: string;
+  noteId: string;
+  text: string;
+  likes: number | null;
+  author: string;
+  authorId: string;
+  createdAt: string;
+};
+
 export type XhsNoteStat = {
   noteId: string;
   title: string;
@@ -22,9 +33,11 @@ export type XhsNoteStat = {
   savesTotal: number | null;
   sharesTotal: number | null;
   viewsTotal: null;
+  /** 仅当采集时要求带评论才会出现；首屏没有评论时为空数组。 */
+  comments?: XhsCommentStat[];
 };
 
-export type XhsBatchInput = { refs: XhsRef[] };
+export type XhsBatchInput = { refs: XhsRef[]; comments?: boolean; commentsLimit?: number };
 export type XhsBatchResult = { notes: { ref: XhsRef; stat?: XhsNoteStat; error?: string }[] };
 export type XhsRunner = (input: XhsBatchInput) => Promise<XhsBatchResult>;
 export type XhsLoginResult = { ok: boolean; message: string };
@@ -108,6 +121,52 @@ export function xhsStatFromRaw(raw: unknown, fallbackId: string): XhsNoteStat | 
     sharesTotal: parseXhsCount(interact.shareCount),
     viewsTotal: null,
   };
+}
+
+/**
+ * 从笔记页 __INITIAL_STATE__ 的 comments 原始结构里归一首页评论；
+ * 兼容 comments.list / comments 数组、content 或 noteContent 文本、likeCount/likedCount 数字或「1.2万」。
+ * 按点赞降序，过滤空文本与重复 id，最多取 limit 条（上限 50）。
+ */
+export function xhsCommentsFromRaw(raw: unknown, fallbackNoteId: string, limit = 20): XhsCommentStat[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const root = raw as Record<string, unknown> | unknown[];
+  const list = Array.isArray(root)
+    ? root
+    : Array.isArray((root as Record<string, unknown>).list)
+      ? ((root as Record<string, unknown>).list as unknown[])
+      : Array.isArray((root as Record<string, unknown>).comments)
+        ? ((root as Record<string, unknown>).comments as unknown[])
+        : [];
+  const rows: XhsCommentStat[] = [];
+  const seen = new Set<string>();
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    const nested = item.noteContent && typeof item.noteContent === 'object' ? (item.noteContent as Record<string, unknown>) : null;
+    const text = textOf(item.content) || textOf(item.noteContent) || textOf(nested?.content);
+    if (!text) continue;
+    const id = textOf(item.id) || textOf(item.commentId) || `${fallbackNoteId}-${text.slice(0, 12)}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const userInfo = (item.userInfo ?? item.user ?? {}) as Record<string, unknown>;
+    const author = textOf(userInfo.nickname) || textOf(item.nickname);
+    const authorId = textOf(userInfo.userId) || textOf(item.userId);
+    const rawTime = item.createTime ?? item.time ?? item.createdAt;
+    const time = typeof rawTime === 'number' && Number.isFinite(rawTime) ? rawTime : typeof rawTime === 'string' && Number.isFinite(Number(rawTime)) ? Number(rawTime) : null;
+    const createdAt = time === null ? '' : new Date(time < 1e12 ? time * 1000 : time).toISOString();
+    rows.push({
+      id,
+      noteId: fallbackNoteId,
+      text: text.slice(0, 1200),
+      likes: parseXhsCount(item.likeCount ?? item.likedCount ?? item.like_count),
+      author: author.slice(0, 80),
+      authorId,
+      createdAt,
+    });
+  }
+  rows.sort((a, b) => (b.likes ?? -1) - (a.likes ?? -1));
+  return rows.slice(0, Math.min(50, Math.max(1, Math.round(limit))));
 }
 
 /** 从 window.__INITIAL_STATE__ 里取单篇笔记；未登录时 noteDetailMap 只有 "undefined" 占位，返回 null。 */

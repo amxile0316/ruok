@@ -12,7 +12,7 @@ import platform from '../../platform.ts';
 import { chromePath } from '../../general/runtime-tools.ts';
 import { directHostRules } from './browser-net.ts';
 import { pause } from './http.ts';
-import { leftLoginPage, xhsStatFromRaw, type XhsLoginResult, type XhsNoteStat, type XhsRef } from './xhs.ts';
+import { leftLoginPage, xhsCommentsFromRaw, xhsStatFromRaw, type XhsLoginResult, type XhsNoteStat, type XhsRef } from './xhs.ts';
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -20,7 +20,7 @@ const LOGIN_URL = 'https://www.xiaohongshu.com/login';
 
 export type XhsBrowser = {
   loggedIn(): Promise<boolean>;
-  noteStat(ref: XhsRef): Promise<XhsNoteStat>;
+  noteStat(ref: XhsRef, options?: { comments?: boolean; commentsLimit?: number }): Promise<XhsNoteStat>;
   close(): Promise<void>;
 };
 
@@ -72,6 +72,7 @@ function readNote(page: Page, noteId: string) {
         time: note.time,
         user: { nickname: user.nickname, userId: user.userId },
         interactInfo: note.interactInfo,
+        comments: note.comments,
       };
     }, noteId)
     .catch(() => null);
@@ -89,7 +90,7 @@ export async function openXhsBrowser(): Promise<XhsBrowser> {
   const context = await launch(true);
   return {
     loggedIn: () => hasSession(context),
-    async noteStat(ref: XhsRef): Promise<XhsNoteStat> {
+    async noteStat(ref: XhsRef, options?: { comments?: boolean; commentsLimit?: number }): Promise<XhsNoteStat> {
       const page = await context.newPage();
       try {
         try {
@@ -100,8 +101,21 @@ export async function openXhsBrowser(): Promise<XhsBrowser> {
         for (let attempt = 0; attempt < 10; attempt++) {
           const problem = pageProblem(page.url());
           if (problem) throw Error(problem);
-          const stat = xhsStatFromRaw(await readNote(page, ref.noteId), ref.noteId);
-          if (stat) return stat;
+          const raw = await readNote(page, ref.noteId);
+          const stat = xhsStatFromRaw(raw, ref.noteId);
+          if (stat) {
+            if (options?.comments) {
+              let comments = xhsCommentsFromRaw((raw as { comments?: unknown } | null)?.comments, ref.noteId, options.commentsLimit ?? 20);
+              // 评论有时比笔记主体晚一点写进 __INITIAL_STATE__，首屏为空时最多再等 2 次
+              for (let wait = 0; !comments.length && wait < 2; wait++) {
+                await pause(1000);
+                const again = await readNote(page, ref.noteId);
+                comments = xhsCommentsFromRaw((again as { comments?: unknown } | null)?.comments, ref.noteId, options.commentsLimit ?? 20);
+              }
+              stat.comments = comments;
+            }
+            return stat;
+          }
           await pause(1200);
         }
         throw Error(`小红书没有返回笔记 ${ref.noteId} 的数据（可能要求安全验证、链接已过期或未登录）`);

@@ -3,7 +3,7 @@
  * API Key 只用于本次请求（与运营分析的 YouTube 采集共用本机记录），不会写入证据包。
  */
 import type {FetchLike} from '../analytics/metrics-client.ts'
-import {packFromBilibiliComments, packFromMultiPlatform, packFromReddit, packFromYouTubeComments, type BilibiliCommentsResult, type EvidencePack, type MultiPlatformEvidenceResult, type RedditEvidenceResult, type YouTubeCommentsResult} from './topic-evidence.ts'
+import {packFromBilibiliComments, packFromMultiPlatform, packFromReddit, packFromXhsComments, packFromYouTubeComments, type BilibiliCommentsResult, type EvidencePack, type MultiPlatformEvidenceResult, type RedditEvidenceResult, type XhsCommentsResult, type YouTubeCommentsResult} from './topic-evidence.ts'
 
 export type YouTubeCommentsInput = {
   videos: string
@@ -43,6 +43,25 @@ export async function fetchBilibiliCommentEvidence(input: BilibiliCommentsInput,
   const data = await response.json() as {ok?: boolean; result?: BilibiliCommentsResult; error?: string}
   if (!response.ok || !data.ok || !data.result) throw Error(data.error || 'B 站评论没有返回结果')
   return packFromBilibiliComments(data.result)
+}
+
+export type XhsCommentsInput = {
+  /** 1–5 个带 xsec_token 的小红书笔记链接（每行一个）。 */
+  targets: string
+  /** 每篇笔记首屏公开评论数（5–50）。 */
+  limit?: number
+}
+
+/** 小红书首屏公开评论证据：复用本机已登录的持久化浏览器会话，需要先在运营分析扫码登录。 */
+export async function fetchXhsCommentEvidence(input: XhsCommentsInput, fetchImpl: FetchLike = fetch): Promise<EvidencePack> {
+  const response = await fetchImpl('/api/metrics/xiaohongshu/comments', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({targets: input.targets, limit: input.limit}),
+  })
+  const data = await response.json() as {ok?: boolean; result?: XhsCommentsResult; error?: string}
+  if (!response.ok || !data.ok || !data.result) throw Error(data.error || '小红书评论没有返回结果')
+  return packFromXhsComments(data.result)
 }
 
 export type RedditEvidenceInput = {

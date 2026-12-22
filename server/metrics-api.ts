@@ -12,6 +12,7 @@ import { fetchYouTubeComments } from './metrics/collectors/youtube-comments.ts';
 import { fetchRedditEvidence } from './metrics/collectors/reddit-evidence.ts';
 import { fetchMultiEvidence } from './metrics/collectors/multi-evidence.ts';
 import { fetchBilibiliComments } from './metrics/collectors/bilibili-comments.ts';
+import { fetchXhsComments } from './metrics/collectors/xhs-comments.ts';
 import { writeFollower } from './metrics/followers.ts';
 import { generateTopicsWithAi, topicModelCandidates, topicModelStatus } from './topics-ai.ts';
 import { SNAPSHOT_COLUMNS } from './metrics/schema.ts';
@@ -205,6 +206,13 @@ export async function handleMetricsApi(req: IncomingMessage, res: ServerResponse
       return sendJson(res, 200, {
         ok: true,
         result: await fetchYouTubeComments({ videos: body.videos, limit: body.limit, apiKey: body.apiKey }),
+      });
+    }
+    if (parts[0] === 'xiaohongshu' && parts[1] === 'comments' && parts.length === 2 && req.method === 'POST') {
+      const body = await bodyJson(req);
+      return sendJson(res, 200, {
+        ok: true,
+        result: await fetchXhsComments({ targets: body.targets, limit: body.limit }),
       });
     }
     if (parts[0] === 'bilibili' && parts[1] === 'comments' && parts.length === 2 && req.method === 'POST') {

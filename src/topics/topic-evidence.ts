@@ -42,7 +42,7 @@ export type EvidenceTopicIdea = {
   readonly format?: string
 }
 
-export type EvidenceSource = 'import' | 'youtube-comments' | 'bilibili-comments' | 'reddit' | 'platform'
+export type EvidenceSource = 'import' | 'youtube-comments' | 'bilibili-comments' | 'xiaohongshu-comments' | 'reddit' | 'platform'
 
 export type EvidencePack = {
   readonly version: 1
@@ -88,6 +88,9 @@ export type YouTubeCommentsResult = {
 
 /** B 站公开一级评论采集结果：结构与 YouTube 评论一致，便于共用证据包与未解决问题识别。 */
 export type BilibiliCommentsResult = YouTubeCommentsResult
+
+/** 小红书首屏公开评论采集结果：结构同样与 YouTube 评论一致。 */
+export type XhsCommentsResult = YouTubeCommentsResult
 
 export type RedditEvidenceResult = {
   generatedAt: string
@@ -859,6 +862,38 @@ export function packFromBilibiliComments(result: BilibiliCommentsResult, options
     source: 'bilibili-comments',
     sourceLabel: 'B 站公开评论',
     summary: `来自 ${videos.length} 个 B 站作品的 ${comments.length} 条公开评论`,
+    videos,
+    comments,
+    voiceGroups: [],
+    warnings: result.warnings,
+  }, options)
+}
+
+/** 把小红书首屏公开评论采集结果转成统一证据包（评论进入未解决问题识别）。 */
+export function packFromXhsComments(result: XhsCommentsResult, options: EvidenceParseOptions = {}): EvidencePack {
+  const videos: EvidenceVideo[] = result.videos.slice(0, MAX_VIDEOS).map(video => ({
+    platform: 'xiaohongshu',
+    title: video.title,
+    url: video.url,
+    channel: video.channelTitle,
+    views: video.views,
+    likes: video.likes,
+    comments: video.comments,
+    publishedAt: video.publishedAt,
+  }))
+  const comments: EvidenceComment[] = result.comments.slice(0, MAX_COMMENTS).map(comment => ({
+    text: comment.text.slice(0, MAX_TEXT),
+    likes: comment.likes,
+    ...(comment.author ? {author: comment.author.slice(0, 80)} : {}),
+    ...(comment.videoTitle ? {videoTitle: comment.videoTitle.slice(0, 200)} : {}),
+    ...(comment.videoUrl ? {videoUrl: comment.videoUrl} : {}),
+    ...(comment.publishedAt ? {publishedAt: comment.publishedAt.slice(0, 40)} : {}),
+  }))
+  return buildPack({
+    name: options.fileName ?? `小红书评论 · ${videos.length} 篇笔记`,
+    source: 'xiaohongshu-comments',
+    sourceLabel: '小红书首屏评论',
+    summary: `来自 ${videos.length} 篇小红书笔记首屏的 ${comments.length} 条公开评论`,
     videos,
     comments,
     voiceGroups: [],

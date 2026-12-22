@@ -20,7 +20,7 @@ const isPack = (value: unknown): value is EvidencePack => {
   return row.version === 1
     && typeof row.id === 'string' && row.id.length > 0
     && typeof row.name === 'string'
-    && (row.source === 'import' || row.source === 'youtube-comments' || row.source === 'bilibili-comments' || row.source === 'reddit' || row.source === 'platform')
+    && (row.source === 'import' || row.source === 'youtube-comments' || row.source === 'bilibili-comments' || row.source === 'xiaohongshu-comments' || row.source === 'reddit' || row.source === 'platform')
     && typeof row.sourceLabel === 'string'
     && typeof row.createdAt === 'number' && Number.isFinite(row.createdAt)
     && typeof row.summary === 'string'

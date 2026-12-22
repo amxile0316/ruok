@@ -151,6 +151,24 @@ test('Reddit 证据接口：POST /api/metrics/reddit/evidence 已接通，空目
   }
 });
 
+test('小红书首屏评论接口：POST /api/metrics/xiaohongshu/comments 已接通，空目标返回中文 400', async () => {
+  const f = fixture();
+  const server = http.createServer((req, res) => void standardApi(req, res, () => { res.statusCode = 404; res.end(); }));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const bad = await fetch(`${base}/api/metrics/xiaohongshu/comments`, { method: 'POST', body: JSON.stringify({ targets: '  ' }) });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, /没有可采集的小红书笔记评论/);
+    const wrongMethod = await fetch(`${base}/api/metrics/xiaohongshu/comments`);
+    assert.equal(wrongMethod.status, 404);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    f.done();
+  }
+});
+
 test('B 站评论接口：POST /api/metrics/bilibili/comments 已接通，空目标返回中文 400', async () => {
   const f = fixture();
   const server = http.createServer((req, res) => void standardApi(req, res, () => { res.statusCode = 404; res.end(); }));

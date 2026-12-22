@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { insightFromEvidencePack, mergeTopicInsights, parseEvidencePack, type EvidencePack } from './topic-evidence'
 import { detectUnresolvedQuestions, generateGapTopics, type UnresolvedQuestion } from './topic-gaps'
 import { loadEvidencePacks, removeEvidencePack, saveEvidencePack } from './evidence-store'
-import { fetchBilibiliCommentEvidence, fetchMultiPlatformEvidence, fetchRedditEvidence, fetchYouTubeCommentEvidence } from './topic-evidence-client'
+import { fetchBilibiliCommentEvidence, fetchMultiPlatformEvidence, fetchRedditEvidence, fetchXhsCommentEvidence, fetchYouTubeCommentEvidence } from './topic-evidence-client'
 import { Link, useNavigate } from 'react-router'
 import { Check, Copy, Lightbulb, MessageSquare, PenLine, RefreshCw, Sparkles, Trash2, TrendingUp, Upload } from 'lucide-react'
 import { TOPIC_ANGLES, TOPIC_PLATFORMS, generateTopics, insightFromDistill, type Topic, type TopicAngle, type TopicInsight, type TopicPlatform } from './topic-generator'
@@ -112,6 +112,9 @@ export default function TopicsPage() {
   const [biliCommentVideos, setBiliCommentVideos] = useState('')
   const [biliCommentLimit, setBiliCommentLimit] = useState('20')
   const [biliCommentBusy, setBiliCommentBusy] = useState(false)
+  const [xhsCommentNotes, setXhsCommentNotes] = useState('')
+  const [xhsCommentLimit, setXhsCommentLimit] = useState('20')
+  const [xhsCommentBusy, setXhsCommentBusy] = useState(false)
   const [multiPlatform, setMultiPlatform] = useState<MultiEvidencePlatform>('bilibili')
   const [multiTargets, setMultiTargets] = useState('')
   const [multiUid, setMultiUid] = useState('')
@@ -340,7 +343,37 @@ export default function TopicsPage() {
     }
   }
 
-  /** 直连采集 B 站 / X / 抖音 / 小红书的公开内容为爆款样本证据（不写运营库；评论原文另用 B 站评论、YouTube、Reddit 或导入）。 */
+  /** 小红书首屏公开评论：复用已登录的持久化浏览器会话，只读笔记页首屏已渲染评论。 */
+  const fetchXhsComments = async () => {
+    if (xhsCommentBusy) return
+    if (!xhsCommentNotes.trim()) {
+      setEvidenceNote('先贴 1–5 个带 xsec_token 的小红书笔记链接，再抓取首屏评论')
+      return
+    }
+    const numeric = Number(xhsCommentLimit)
+    const limit = Number.isFinite(numeric) ? Math.min(50, Math.max(5, Math.round(numeric))) : 20
+    setXhsCommentBusy(true)
+    setEvidenceNote('')
+    try {
+      const pack = await fetchXhsCommentEvidence({targets: xhsCommentNotes, limit})
+      setXhsCommentLimit(String(limit))
+      const packs = saveEvidencePack(pack)
+      applyEvidencePack(
+        pack,
+        packs,
+        pack.warnings.length
+          ? `已抓取 ${pack.videos.length} 篇小红书笔记首屏的 ${pack.comments.length} 条评论并带入选题；注意：${pack.warnings.join('；')}`
+          : `已抓取 ${pack.videos.length} 篇小红书笔记首屏的 ${pack.comments.length} 条公开评论并带入选题`,
+      )
+      flash(`已采集 ${pack.comments.length} 条小红书首屏评论`)
+    } catch (error) {
+      setEvidenceNote(`小红书评论抓取失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setXhsCommentBusy(false)
+    }
+  }
+
+  /** 直连采集 B 站 / X / 抖音 / 小红书的公开内容为爆款样本证据（不写运营库；评论原文另用 B 站 / 小红书评论、YouTube、Reddit 或导入）。 */
   const fetchMulti = async () => {
     if (multiBusy) return
     const account = (multiPlatform === 'bilibili' || multiPlatform === 'douyin') ? multiUid.trim() : ''
@@ -552,7 +585,7 @@ export default function TopicsPage() {
       kicker="选题 · 本机规则"
       title="智能选题"
       lede="给一个关键词，按平台和角度生成一批可以直接开拍的选题：标题、开场钩子、结构大纲和建议内容形式。"
-      sublede="默认在本机按规则生成、不调用模型；接通模型 API 后可参考对标蒸馏或评论证据生成 10 条带依据选题，未接通或失败会自动回落。热点取词只读公开 RSS 标题；支持 YouTube / B 站对标蒸馏、YouTube / B 站 / Reddit 公开评论、B 站 / X / 抖音 / 小红书链接直连采集、外部数据包（insights.json、CSV、Markdown 等）；评论里的提问会自动识别为「评论区未解决问题」，可一键变成回应这些问题的选题。不写稿、不发布。"
+      sublede="默认在本机按规则生成、不调用模型；接通模型 API 后可参考对标蒸馏或评论证据生成 10 条带依据选题，未接通或失败会自动回落。热点取词只读公开 RSS 标题；支持 YouTube / B 站对标蒸馏、YouTube / B 站 / 小红书首屏 / Reddit 公开评论、B 站 / X / 抖音 / 小红书链接直连采集、外部数据包（insights.json、CSV、Markdown 等）；评论里的提问会自动识别为「评论区未解决问题」，可一键变成回应这些问题的选题。不写稿、不发布。"
       actions={<PageHeaderLink to="/">返回首页</PageHeaderLink>}
     />
 
@@ -758,6 +791,30 @@ export default function TopicsPage() {
             <span className="topics-hint">只读公开一级评论，按点赞排序；不需要登录或 API Key，不抓楼中楼；评论会自动识别未解决问题。</span>
           </div>
 
+          <div className="topics-evidence__subhead"><MessageSquare size={13} aria-hidden="true" />小红书首屏评论（需先登录小红书）</div>
+          <label className="topics-field">
+            <span>带 xsec_token 的完整笔记链接（1–5 篇，每行一个）</span>
+            <textarea
+              rows={2}
+              value={xhsCommentNotes}
+              onChange={event => setXhsCommentNotes(event.target.value)}
+              placeholder={'https://www.xiaohongshu.com/explore/...?xsec_token=...\n先从运营分析「登录小红书」扫码'}
+              spellCheck={false}
+            />
+          </label>
+          <div className="topics-evidence__grid">
+            <label className="topics-field topics-evidence__limit">
+              <span>每篇首屏评论（5–50）</span>
+              <input type="number" min={5} max={50} value={xhsCommentLimit} onChange={event => setXhsCommentLimit(event.target.value)} />
+            </label>
+          </div>
+          <div className="topics-evidence__actions">
+            <button type="button" className="topics-btn topics-btn--ai" disabled={xhsCommentBusy} onClick={() => { void fetchXhsComments() }}>
+              <MessageSquare size={13} aria-hidden="true" />{xhsCommentBusy ? '抓取评论中…' : '抓取小红书评论'}
+            </button>
+            <span className="topics-hint">复用已登录浏览器会话，只读笔记页首屏已渲染的公开评论，不滚动加载更多、不调签名接口；首屏没评论时会提示；评论会自动识别未解决问题。</span>
+          </div>
+
           <div className="topics-evidence__subhead"><TrendingUp size={13} aria-hidden="true" />多平台链接直连采集（B 站 / X / 抖音 / 小红书）</div>
           <div className="topics-chips" role="group" aria-label="直连采集平台">
             {MULTI_PLATFORM_OPTIONS.map(item => (
@@ -803,7 +860,7 @@ export default function TopicsPage() {
             <button type="button" className="topics-btn topics-btn--ai" disabled={multiBusy} onClick={() => { void fetchMulti() }}>
               <TrendingUp size={13} aria-hidden="true" />{multiBusy ? '采集中…' : '直连采集到证据'}
             </button>
-            <span className="topics-hint">只读平台公开页/公开接口，不走第三方数据服务；小红书需先在运营分析扫码登录；评论区原文可另用上方 B 站评论、YouTube、Reddit 或数据包导入；TikTok 暂无公开匿名接口。</span>
+            <span className="topics-hint">只读平台公开页/公开接口，不走第三方数据服务；小红书需先在运营分析扫码登录；评论区原文可另用上方 B 站 / 小红书评论、YouTube、Reddit 或数据包导入；TikTok 暂无公开匿名接口。</span>
           </div>
 
           <div className="topics-evidence__subhead"><MessageSquare size={13} aria-hidden="true" />Reddit 公开热帖 / 评论（公开 JSON）</div>
