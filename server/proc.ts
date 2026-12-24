@@ -147,6 +147,8 @@ export type ClosedStdinProcessOptions = {
   inactivityTimeout?: number;
   onStdout?: (chunk: string) => void;
   onStderr?: (chunk: string) => void;
+  /** Modified by the RUOK fork on 2026-12-24: 余额/鉴权这类重试也没用的错误，命中就立刻终止子进程，不再等超时。 */
+  terminalStderr?: (text: string) => Error | undefined;
 };
 
 /**
@@ -259,6 +261,15 @@ export function runWithClosedStdin(
       }
       stderr.push(chunk);
       runCallback(options.onStderr, chunk);
+      if (!terminalError && options.terminalStderr) {
+        const fatal = options.terminalStderr(Buffer.concat(stderr).toString("utf8").slice(-8192));
+        if (fatal) {
+          terminalError = fatal;
+          signalProcessTree(child, "SIGTERM");
+          forceKillTimer = setTimeout(() => signalProcessTree(child, "SIGKILL"), 2_000);
+          forceKillTimer.unref();
+        }
+      }
     });
     child.once("error", (error) => finish(error));
     child.once("close", (code, signal) => {

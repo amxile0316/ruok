@@ -2,6 +2,7 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import {LIGHT_AGENT_MODULES,connectionReadyForLight,type AgentConnectionId,type ConnectionMode} from '../shared/agent-connections.ts';
 import {assertAgentExecutionAllowed,assertAgentWorkAllowed,connectionRequestEffort,connectionTaskChoice,getConnectionConfig,getConnectionStatus,effectiveConnectionModel,runConnectionText,resolveAgentConnectionLaunch,markAgentCredentialsRejected,type ConnectionDependencies} from './agent-connections.ts';
 import {classifyAgentFailure} from './general/acp.ts';
+import {terminalAgentFailure} from './agent-failures.ts';
 import installations from './agent-installation.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -142,6 +143,8 @@ export async function runAgent(agent: ResolvedAgent, args: string[], options: Ag
       result=await runWithClosedStdin(agent.executable,argv,{...options,env:launch?.env??installations.sanitizeAgentEnv({...installations.loginEnvironment(),...options.env}),
         onStderr:chunk=>stderrBuffer?stderrBuffer.push(chunk):writeStderr(chunk),
         onStdout:chunk=>stdoutBuffer?stdoutBuffer.push(chunk):writeStdout(chunk),
+        // Modified by the RUOK fork on 2026-12-24: 余额不足、鉴权失败、套餐不含模型这类错误重试也没用，命中即终止，不再白等 timeout。
+        terminalStderr:text=>terminalAgentFailure(text),
       });
     }finally{stderrBuffer?.flush();stdoutBuffer?.flush();}
     if(launch)result={...result,stdout:redact(result.stdout),stderr:redact(result.stderr)};

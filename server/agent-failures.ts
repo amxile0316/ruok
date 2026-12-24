@@ -35,7 +35,8 @@ export function agentFailureFromStatus(status: number): AgentFailureResult {
 
 // 顺序即优先级：额度、套餐、凭据、繁忙、限流先判，再判超时、命令缺失与格式，最后才是「本轮未完成」。
 const CLI_PATTERNS: readonly (readonly [AgentFailureCode, RegExp])[] = [
-  ['quota', /insufficient[ _-]?quota|quota.{0,25}(?:exhaust|exceed)|(?:credit|balance).{0,25}(?:insufficient|exhaust|deplet)|(?:额度|余额).{0,12}(?:不足|耗尽|用完)|payment_required|\b402\b/i],
+  // Modified by the RUOK fork on 2026-12-24: 补上中转常见的「预扣费额度失败/剩余额度 0」这类中文余额错误。
+  ['quota', /insufficient[ _-]?quota|quota.{0,25}(?:exhaust|exceed)|(?:credit|balance).{0,25}(?:insufficient|exhaust|deplet)|(?:额度|余额).{0,12}(?:不足|耗尽|用完)|预扣费额度失败|(?:剩余|可用)额度.{0,8}[：:]\s*[＄$￥]?0|payment_required|\b402\b/i],
   ['model-plan', /(?:subscription|plan).{0,50}(?:not include|does not include|not support|not cover)|(?:model).{0,40}(?:not available.{0,20}(?:plan|subscription))|(?:订阅|套餐).{0,20}(?:不含|不包含|不支持|无权)|model_not_allowed/i],
   ['credentials', /auth_required|authentication[_ ]required|missing.{0,15}(?:key|credential|token)|invalid[_ ](?:api[_ ]?key|credential)|(?:缺少|未配置|无效|过期).{0,12}(?:密钥|凭据)|(?:密钥|凭据).{0,12}(?:缺失|未配置|过期)|not (?:logged in|authenticated)|(?:还没|未)登录|\b401\b/i],
   ['busy', /at[ _-]+capacity|overload(?:ed)?|(?:模型|服务).{0,12}(?:繁忙|忙碌)|(?:繁忙|忙碌).{0,12}模型/i],
@@ -53,3 +54,24 @@ export function agentFailureCodeFromCliOutput(text: string): AgentFailureCode {
 }
 
 export function agentFailureFromCliOutput(text: string): AgentFailureResult { return agentFailure(agentFailureCodeFromCliOutput(text)); }
+
+/** 只收窄到「重试也没用、必须立刻停」的错误。
+ * Modified by the RUOK fork on 2026-12-24: 不能直接用 agentFailureCodeFromCliOutput 做快速失败判定——
+ * CLI 启动阶段的普通 WARN（例如插件目录同步失败里的 "authentication required"）会把整轮执行误判成凭据错误，
+ * 而真正的 403 余额错误往往在几十毫秒后才到达。 */
+const TERMINAL_CLI_OUTPUT: readonly RegExp[] = [
+  /预扣费额度失败/,
+  /insufficient[ _-]?quota/i,
+  /(?:额度|余额).{0,12}(?:不足|耗尽|用完)/,
+  /payment_required/i,
+  /\bunexpected status 40[123]\b/i,
+  /invalid[_ ]api[_ ]?key/i,
+  /auth_required/i,
+];
+
+export function terminalAgentFailure(text: string): Error | undefined {
+  const value = text || '';
+  if (!TERMINAL_CLI_OUTPUT.some(pattern => pattern.test(value))) return undefined;
+  const failure = agentFailureFromCliOutput(value);
+  return failure.code === 'other' ? undefined : Error(failure.message);
+}
