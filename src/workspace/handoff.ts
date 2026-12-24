@@ -115,17 +115,24 @@ export function topicsHandoffFromWork(work: {readonly title: string; readonly pl
 }
 
 /** A topic becomes publish-ready source: title, hook, suggested format, the numbered outline and (when present) its data evidence. */
-export function topicSource(topic: {readonly title: string; readonly hook: string; readonly format?: string; readonly outline?: readonly string[]; readonly evidence?: string; readonly evidenceUrl?: string}) {
+export function topicSource(topic: {readonly title: string; readonly hook: string; readonly hookVariants?: readonly {readonly text: string}[]; readonly format?: string; readonly outline?: readonly string[]; readonly evidence?: string; readonly evidenceUrl?: string; readonly engagement?: {readonly gap: string; readonly poll: string; readonly seedComment?: string}}) {
   const outline = (topic.outline ?? []).map((line, index) => `${index + 1}. ${line}`)
   const format = text(topic.format)
   const evidence = text(topic.evidence)
   const evidenceUrl = text(topic.evidenceUrl)
+  const gap = text(topic.engagement?.gap)
+  const poll = text(topic.engagement?.poll)
+  const seed = text(topic.engagement?.seedComment)
+  const race = (topic.hookVariants ?? []).map(variant => text(variant.text)).filter(Boolean).slice(1)
   return [
     topic.title,
     '',
     topic.hook,
+    ...(race.length ? ['', '开头赛马：', ...race.map((line, index) => `${index + 2}. ${line}`)] : []),
     ...(format ? ['', `建议形式：${format}`] : []),
     ...(outline.length ? ['', ...outline] : []),
+    ...(gap || poll ? ['', '互动设计：', ...(gap ? [`讨论缺口：${gap}`] : []), ...(poll ? [`二选一：${poll}`] : [])] : []),
+    ...(seed ? ['', `置顶评论：${seed}`] : []),
     ...(evidence ? ['', `对标依据：${evidence}`] : []),
     ...(evidenceUrl ? [`对标原视频：${evidenceUrl}`] : []),
   ].join('\n')

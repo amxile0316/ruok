@@ -312,8 +312,9 @@ html[data-ui-theme=warm] .topics-btn--go { color: var(--ruok-accent-text); }
 .topics-basket { max-width: 1240px; margin: 20px auto 0; }
 .topics-basket__tools { display: flex; align-items: center; gap: 10px; }
 .topics-basket__list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.topics-basket__list li {
+.topics-basket__list > li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
@@ -323,7 +324,7 @@ html[data-ui-theme=warm] .topics-btn--go { color: var(--ruok-accent-text); }
   background: var(--tp-raise);
   transition: border-color var(--rk-dur-2, 180ms) var(--rk-ease, ease);
 }
-.topics-basket__list li:hover { border-color: var(--tp-rim); }
+.topics-basket__list > li:hover { border-color: var(--tp-rim); }
 .topics-basket__title { margin: 0; font-size: 13.5px; font-weight: 500; line-height: 1.55; color: var(--ruok-ink); }
 .topics-basket__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 3px 0 0; font-size: 12px; color: var(--ruok-muted); }
 .topics-basket__meta i { margin: 0 1px; font-style: normal; opacity: .6; }
@@ -489,6 +490,85 @@ html[data-ui-theme=warm] .topics-evidence__link { color: var(--ruok-accent-text)
 .topics-gap:focus-visible { border-color: var(--ruok-accent); color: var(--ruok-ink); }
 .topics-gap span { min-width: 0; font-size: 12px; line-height: 1.55; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topics-gap em { flex: none; font-style: normal; font-size: 11px; color: var(--ruok-muted); }
+
+/* 钩子公式：首帧大字、钩子自检与开头赛马（2026-12-24） */
+.topics-hookmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -4px 0 10px; font-size: 11.5px; line-height: 1.5; color: var(--ruok-muted); }
+.topics-hookmeta__caption { padding: 1px 8px; border: 1px dashed var(--tp-rim); border-radius: 999px; color: var(--ruok-ink-2); }
+.topics-hookmeta__caption::before { content: '首帧大字'; margin-right: 6px; font-size: 10.5px; letter-spacing: .08em; color: var(--ruok-muted); }
+.topics-hookmeta__check { display: inline-flex; align-items: center; gap: 4px; }
+.topics-hookmeta__check svg { flex: none; }
+.topics-hookmeta__check[data-state='ok'] { color: var(--ruok-accent-text); }
+.topics-hookmeta__check[data-state='todo'] { color: var(--ruok-warn, var(--ruok-muted)); }
+
+.topics-race { margin: 0 0 10px; }
+.topics-race__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--tp-rim);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ruok-ink-2);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.topics-race__toggle:hover,
+.topics-race__toggle:focus-visible { border-color: var(--ruok-accent); color: var(--ruok-ink); }
+.topics-race__chevron { transition: transform var(--rk-dur-2); }
+.topics-race__toggle[aria-expanded='true'] .topics-race__chevron { transform: rotate(180deg); }
+.topics-race__list { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.topics-race__list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--tp-line);
+  border-radius: 9px;
+  background: var(--tp-field);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ruok-ink-2);
+}
+.topics-race__tag { flex: none; padding: 0 6px; border-radius: 999px; color: var(--ruok-accent-text); background: var(--ruok-accent-soft); font-size: 10.5px; line-height: 1.7; }
+.topics-race__text { min-width: 0; }
+
+/* 互动设计：讨论缺口与二选一提问（2026-12-24） */
+.topics-engage { display: grid; gap: 4px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--tp-line); border-radius: 9px; background: var(--tp-field); }
+.topics-engage__row { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 12px; line-height: 1.6; color: var(--ruok-ink-2); }
+.topics-engage__tag { flex: none; padding: 0 6px; border-radius: 999px; background: var(--ruok-accent-soft); color: var(--ruok-accent-text); font-size: 10.5px; line-height: 1.7; }
+.topics-engage__body { min-width: 0; }
+.topics-engage__copy {
+  flex: none;
+  margin-left: auto;
+  padding: 0 8px;
+  border: 1px solid var(--tp-rim);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ruok-ink-2);
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+.topics-engage__copy:hover,
+.topics-engage__copy:focus-visible { border-color: var(--ruok-accent); color: var(--ruok-ink); }
+
+/* 标题句式库：拆解对标爆款用（2026-12-24） */
+.topics-formulas { display: grid; gap: 4px; margin-top: 8px; }
+.topics-formulas__row { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 6px 9px; border: 1px solid var(--tp-line); border-radius: 8px; background: var(--tp-field); font-size: 12px; line-height: 1.55; color: var(--ruok-muted); }
+.topics-formulas__label { flex: none; color: var(--ruok-ink-2); }
+.topics-formulas__count { flex: none; font-size: 11px; color: var(--ruok-accent-text); }
+.topics-formulas__example { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 旧母题换壳：对选题篮里存过的选题给一份换壳清单（2026-12-24） */
+.topics-reissue { flex: 1 0 100%; margin-top: 2px; padding: 10px 12px; border: 1px solid var(--tp-line); border-radius: 9px; background: var(--tp-field); }
+.topics-reissue__head { margin: 0; font-size: 12px; color: var(--ruok-ink-2); }
+.topics-reissue__keep { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--ruok-muted); }
+.topics-reissue__list { display: grid; gap: 6px; margin: 8px 0; padding: 0; list-style: none; }
+.topics-reissue__list li { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.6; color: var(--ruok-ink-2); }
+.topics-reissue__tag { flex: none; padding: 0 6px; border-radius: 999px; background: var(--ruok-accent-soft); color: var(--ruok-accent-text); font-size: 10.5px; line-height: 1.7; }
 
 @media (max-width: 640px) {
   .topics-page { padding: 24px 16px 40px; }

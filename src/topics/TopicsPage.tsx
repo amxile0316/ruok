@@ -5,8 +5,10 @@ import { detectUnresolvedQuestions, generateGapTopics, type UnresolvedQuestion }
 import { loadEvidencePacks, removeEvidencePack, saveEvidencePack } from './evidence-store'
 import { fetchBilibiliCommentEvidence, fetchMultiPlatformEvidence, fetchRedditEvidence, fetchXhsCommentEvidence, fetchYouTubeCommentEvidence } from './topic-evidence-client'
 import { Link, useNavigate } from 'react-router'
-import { Check, Copy, Lightbulb, MessageSquare, PenLine, RefreshCw, Sparkles, Trash2, TrendingUp, Upload } from 'lucide-react'
+import { Check, ChevronDown, Copy, Lightbulb, MessageSquare, PenLine, RefreshCw, ShieldCheck, Sparkles, Trash2, TrendingUp, Upload } from 'lucide-react'
 import { TOPIC_ANGLES, TOPIC_PLATFORMS, generateTopics, insightFromDistill, type Topic, type TopicAngle, type TopicInsight, type TopicPlatform } from './topic-generator'
+import { checkHook, hookCaption, hookVariantLabel } from './hook-formulas'
+import { reissuePlan, titleFromFormula } from './viral-remix'
 import { fetchTopicModelStatus, generateTopicsWithModel, type TopicModelStatus } from './topic-ai-client'
 import { copyText } from '@/workspace/clipboard'
 import BrandIcon from '@/workspace/BrandIcon'
@@ -52,6 +54,55 @@ const MULTI_FIELD: Readonly<Record<MultiEvidencePlatform, {label: string; placeh
 const platformName = (id: TopicPlatform) => TOPIC_PLATFORMS.find(item => item.id === id)?.name ?? id
 const angleName = (id: TopicAngle) => TOPIC_ANGLES.find(item => item.id === id)?.name ?? id
 
+/** 钩子自检与首帧大字：对应「黄金 3 秒钩子公式」的自检清单与画面 + 字幕双通道。 */
+function HookMeta({ topic }: { topic: Topic }) {
+  const check = checkHook(topic.hook)
+  const hints = check.failed.map(item => item.hint).join(' ')
+  return <p className="topics-hookmeta">
+    <span className="topics-hookmeta__caption" title="首帧大字：文字抛悬念，画面同步给醒目大字">{hookCaption(topic.title)}</span>
+    <span
+      className="topics-hookmeta__check"
+      data-state={check.passed === check.total ? 'ok' : 'todo'}
+      title={hints || '四条钩子心法都已满足'}
+    >
+      <ShieldCheck size={12} aria-hidden="true" />钩子自检 {check.passed}/{check.total} · {check.verdict}
+    </span>
+  </p>
+}
+
+/** 开头赛马：同一条脚本的多个备选开场，小流量测点击，跑赢的那条再放大。 */
+function HookRace({ topic, open, onToggle }: { topic: Topic; open: boolean; onToggle: () => void }) {
+  const variants = topic.hookVariants ?? []
+  if (variants.length < 2) return null
+  return <div className="topics-race">
+    <button type="button" className="topics-race__toggle" aria-expanded={open} onClick={onToggle}>
+      开头赛马 {variants.length} 条
+      <ChevronDown size={12} aria-hidden="true" className="topics-race__chevron" />
+    </button>
+    {open && <ol className="topics-race__list">
+      {variants.map((variant, index) => <li key={variant.text}>
+        <span className="topics-race__tag">{hookVariantLabel(variant.formula, index)}</span>
+        <span className="topics-race__text">{variant.text}</span>
+      </li>)}
+    </ol>}
+  </div>
+}
+
+/** 互动设计：讨论缺口、二选一与置顶评论，评论权重高于点赞，写的时候就要给评论区留接口。 */
+function EngagementDesign({ topic, onCopy }: { topic: Topic; onCopy: (text: string, done: string) => void }) {
+  const plan = topic.engagement
+  if (!plan) return null
+  return <div className="topics-engage">
+    <p className="topics-engage__row"><span className="topics-engage__tag">讨论缺口</span>{plan.gap}</p>
+    <p className="topics-engage__row"><span className="topics-engage__tag">二选一</span>{plan.poll}</p>
+    {plan.seedComment && <p className="topics-engage__row">
+      <span className="topics-engage__tag">置顶评论</span>
+      <span className="topics-engage__body">{plan.seedComment}</span>
+      <button type="button" className="topics-engage__copy" onClick={() => onCopy(plan.seedComment, '已复制置顶评论')}>复制</button>
+    </p>}
+  </div>
+}
+
 function loadSaved(): SavedTopic[] {
   try {
     const raw = window.localStorage.getItem(SAVED_KEY)
@@ -83,6 +134,13 @@ export default function TopicsPage() {
   const [batch, setBatch] = useState<Topic[]>([])
   const [saved, setSaved] = useState<SavedTopic[]>([])
   const [notice, setNotice] = useState('')
+  /** 展开「开头赛马」的选题 id：只在需要测开头时才展开，默认收起。 */
+  const [raceOpen, setRaceOpen] = useState<readonly string[]>([])
+  const toggleRace = useCallback((id: string) => {
+    setRaceOpen(current => (current.includes(id) ? current.filter(item => item !== id) : [...current, id]))
+  }, [])
+  // 选题篮里同时只展开一条「旧母题换壳」，避免整页被清单撑满。
+  const [reissueKey, setReissueKey] = useState<string | null>(null)
   const [origin, setOrigin] = useState<TopicsHandoff | null>(null)
   const [history, setHistory] = useState<StoredDistill[]>(() => loadDistillHistory())
   const [distillSavedAt, setDistillSavedAt] = useState<number>(() => loadDistillHistory()[0]?.savedAt ?? 0)
@@ -719,6 +777,23 @@ export default function TopicsPage() {
                     ))}
                   </div>
                 )}
+                {fullInsight && (fullInsight.titleFormulas ?? []).length > 0 && (
+                  <div className="topics-formulas">
+                    <span className="topics-hint">标题句式库（拆解用，别逐字照抄）</span>
+                    {(fullInsight.titleFormulas ?? []).map(formula => (
+                      <p key={formula.label} className="topics-formulas__row">
+                        <span className="topics-formulas__label">{formula.label}</span>
+                        <span className="topics-formulas__count">{formula.count} 条</span>
+                        <span className="topics-formulas__example">{formula.example}</span>
+                        <button
+                          type="button"
+                          className="topics-btn topics-btn--small"
+                          onClick={() => { void copyText(titleFromFormula(formula.label, keyword)).then(ok => flash(ok ? `已复制「${formula.label}」起的标题` : '复制失败，请手动选择')) }}
+                        >按这个句式起标题</button>
+                      </p>
+                    ))}
+                  </div>
+                )}
                 {focusVideoId && (
                   <p className="topics-note">当前整批选题引用指定爆款：{fullInsight?.viral.find(video => video.videoId === focusVideoId)?.title ?? focusVideoId}（点「重新生成一批」可恢复轮流引用）</p>
                 )}
@@ -1049,6 +1124,9 @@ export default function TopicsPage() {
             </div>
             <h3>{topic.title}</h3>
             <p className="topics-hook"><Lightbulb size={13} aria-hidden="true" />{topic.hook}</p>
+            <HookMeta topic={topic} />
+            <HookRace topic={topic} open={raceOpen.includes(topic.id)} onToggle={() => toggleRace(topic.id)} />
+            <EngagementDesign topic={topic} onCopy={(text, done) => { void copyText(text).then(ok => flash(ok ? done : '复制失败，请手动选择')) }} />
             {topic.format && <p className="topics-format"><span>建议形式</span>{topic.format}</p>}
             {topic.evidence && (
               <p className="topics-evidence">
@@ -1092,8 +1170,20 @@ export default function TopicsPage() {
           <div className="topics-basket__actions">
             <button type="button" className="topics-icon topics-icon--go" aria-label={`写稿：${item.title}`} title="带去文案发布" onClick={() => toPublish(item)}><PenLine size={14} aria-hidden="true" /></button>
             <button type="button" className="topics-icon" aria-label={`复制：${item.title}`} title="复制标题" onClick={() => { void copyText(item.title).then(ok => flash(ok ? '已复制标题' : '复制失败')) }}><Copy size={14} aria-hidden="true" /></button>
+            <button type="button" className="topics-icon" aria-label={`换壳：${item.title}`} aria-expanded={reissueKey === `${item.id}-${item.savedAt}`} title="旧母题换壳重拍" onClick={() => setReissueKey(current => (current === `${item.id}-${item.savedAt}` ? null : `${item.id}-${item.savedAt}`))}><RefreshCw size={14} aria-hidden="true" /></button>
             <button type="button" className="topics-icon" aria-label={`删除：${item.title}`} title="从选题篮删除" onClick={() => setSaved(current => current.filter(entry => entry.savedAt !== item.savedAt))}><Trash2 size={14} aria-hidden="true" /></button>
           </div>
+          {reissueKey === `${item.id}-${item.savedAt}` && (() => {
+            const plan = reissuePlan({title: item.title, savedAt: item.savedAt, now: Date.now()})
+            return <div className="topics-reissue">
+              <p className="topics-reissue__head">旧母题换壳 · 保留「{plan.formula}」句式，只换三处</p>
+              <p className="topics-reissue__keep">{plan.keep}</p>
+              <ol className="topics-reissue__list">
+                {plan.swaps.map(swap => <li key={swap.label}><span className="topics-reissue__tag">{swap.label}</span>{swap.suggestion}</li>)}
+              </ol>
+              <button type="button" className="topics-btn topics-btn--small" onClick={() => { void copyText(plan.checklist).then(ok => flash(ok ? '已复制换壳清单' : '复制失败，请手动选择')) }}>复制换壳清单</button>
+            </div>
+          })()}
         </li>)}</ul>}
     </section>
   </main>

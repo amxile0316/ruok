@@ -144,6 +144,22 @@ test('模型生成选题：把蒸馏摘要发给模型，返回 10 条带依据�
     assert.match(prompt, /The Most Insane AI Film/);
     assert.match(prompt, /标题高频词：ai×13、film×6/);
     assert.match(prompt, /AI 视频/);
+    // 五条钩子心法逐条进提示词，并要求给开头赛马
+    assert.match(prompt, /五条心法/);
+    assert.match(prompt, /零铺垫/);
+    assert.match(prompt, /数字 \+ 痛点/);
+    assert.match(prompt, /好奇缺口/);
+    assert.match(prompt, /开头赛马/);
+    assert.match(prompt, /hookVariants/);
+    // 爆款拆解复刻与评论区互动也要写进提示词
+    assert.match(prompt, /爆款四件套|复刻爆款先拆四件套/);
+    assert.match(prompt, /题：|钩：|构：|情：/);
+    assert.match(prompt, /跨界移植/);
+    assert.match(prompt, /旧母题换壳/);
+    assert.match(prompt, /三成独家干货/);
+    assert.match(prompt, /对标标题句式库/);
+    assert.match(prompt, /二选一提问/);
+    assert.match(prompt, /讨论缺口|故意不写满/);
 
     assert.equal(result.topics.length, 10);
     assert.equal(result.connection.name, 'Kimi');
@@ -224,8 +240,29 @@ test('评论区未解决问题进入 prompt：模型被要求优先回应提问�
   });
 });
 
-test('模型返回的 JSON 容错：代码围栏/数组根/缺依据时用本机依据补齐，坏内容报中文错误', () => {
-  const base = { keyword: 'AI 视频', platform: 'douyin' as const, angle: 'pitfall' as const, insight: insight(), seed: 3 };
+test('开头赛马：模型的备选开场去重、去掉与主钩子重复的，最多留 5 条', () => {
+  const base = { keyword: 'AI 视频', platform: 'douyin' as const, angle: 'pitfall' as const, seed: 4 };
+  const topics = topicsFromModelText(JSON.stringify({
+    topics: [{
+      title: '开头赛马选题',
+      hook: '第一句先给结论',
+      hookVariants: ['第一句先给结论', '备选一', '备选一', '   ', '备选二', '备选三', '备选四', '备选五'],
+      outline: ['一'],
+    }],
+  }), base);
+  assert.deepEqual(topics[0].hookVariants?.map(variant => variant.text), ['备选一', '备选二', '备选三', '备选四', '备选五']);
+  assert.equal(topics[0].hookVariants?.[0].formula, undefined, '模型给的备选不带心法标签');
+
+  // 换行分隔也能拆；没有 hookVariants 时不编造
+  const lines = topicsFromModelText(JSON.stringify({ topics: [
+    { title: '换行赛马', hook: '主钩子', hookVariants: '备选甲\n备选乙' },
+    { title: '没有赛马', hook: '主钩子二' },
+  ] }), base);
+  assert.deepEqual(lines[0].hookVariants?.map(variant => variant.text), ['备选甲', '备选乙']);
+  assert.equal(lines[1].hookVariants, undefined);
+});
+
+test('模型返回的 JSON 容错：代码围栏/数组根/缺依据时用本机依据补齐，坏内容报中文错误', () => {  const base = { keyword: 'AI 视频', platform: 'douyin' as const, angle: 'pitfall' as const, insight: insight(), seed: 3 };
   const fenced = '```json\n' + JSON.stringify({
     topics: [
       { title: '只有标题的选题', hook: '', outline: '第一步\n第二步', evidence: '' },
@@ -256,6 +293,22 @@ test('模型返回的 JSON 容错：代码围栏/数组根/缺依据时用本机
   assert.throws(() => topicsFromModelText('完全不是 JSON', base), /不是有效的选题 JSON/);
   assert.throws(() => topicsFromModelText(JSON.stringify({ topics: 'broken' }), base), /字段格式不正确/);
   assert.throws(() => topicsFromModelText(JSON.stringify({ topics: [{ title: '  ' }] }), base), /没有返回可用的选题/);
+});
+
+test('互动设计：模型的讨论缺口与二选一优先，没给的按规则补齐', () => {
+  const base = { keyword: '口播录制', platform: 'xiaohongshu' as const, angle: 'checklist' as const, insight: null, seed: 9 };
+  const topics = topicsFromModelText(JSON.stringify({
+    topics: [
+      { title: '带互动设计的选题', hook: '先给结论', gap: '  同步口型那条我还没跑通  ', poll: '先写稿还是先录？回 A / B' },
+      { title: '没给互动设计的选题', hook: '先给结论二' },
+    ],
+  }), base);
+  assert.equal(topics[0].engagement?.gap, '同步口型那条我还没跑通');
+  assert.equal(topics[0].engagement?.poll, '先写稿还是先录？回 A / B');
+  assert.equal(topics[0].engagement?.options, undefined, '模型给了自己的 poll 就不再套模板选项');
+  assert.match(String(topics[1].engagement?.poll), /口播录制/);
+  assert.equal(topics[1].engagement?.options?.length, 2);
+  assert.ok(String(topics[1].engagement?.gap).length > 10);
 });
 
 test('未接通模型时生成直接报中文原因，参数不对也报中文错误', async () => {

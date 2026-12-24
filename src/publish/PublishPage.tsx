@@ -7,6 +7,8 @@ import {ContentCalendar, DraftCenter, ProfileManager} from './OperationsPanels.t
 import {AssetRow} from './AssetRow.tsx'
 import {PLATFORM_GUIDANCE} from './platforms.ts'
 import {checkPropagation} from './propagation.ts'
+import {exclusiveValue} from '@/topics/viral-remix'
+import {firstHourActions} from '@/topics/engagement'
 import './publish.css'
 
 type Review = {excerpt: string; issue: string; fix: string}
@@ -133,6 +135,11 @@ export default function PublishPage() {
   const propagation = useMemo(
     () => (copy ? checkPropagation(copy, copyPlatform) : null),
     [copy, copyPlatform],
+  )
+  // 三成独家干货：结构可以借，数据、案例、金句、实操得是自己的。
+  const exclusive = useMemo(
+    () => (copy ? exclusiveValue(`${copy.title}\n${copy.hook}\n${copy.body}\n${copy.tags.join(' ')}`) : null),
+    [copy],
   )
 
   // 四级传播体检后的定向改写：用已接通的大模型只修短板，结果仍回填到可编辑结果区。
@@ -383,6 +390,17 @@ export default function PublishPage() {
                       <button type="button" className="publish-btn" onClick={() => { setCopy(previous); setPrevious(null); setNotice('已复原到上一稿') }}>撤销</button>
                     </p>
                   )}
+                  <div className="publish-firsthour">
+                    <div className="publish-firsthour__head">
+                      <b>三成独家干货</b>
+                      <span data-state={exclusive?.passed ? 'ok' : 'todo'}>{(exclusive?.kinds.length ?? 0)}/4 类</span>
+                    </div>
+                    <p className="publish-firsthour__hint">{exclusive?.hint}</p>
+                    <div className="publish-firsthour__subhead">发布后首小时：评论权重高于点赞</div>
+                    <ul>
+                      {firstHourActions().map(item => <li key={item.at}><em>{item.at}</em>{item.action}</li>)}
+                    </ul>
+                  </div>
                   <div className="publish-exports">
                     <button type="button" className="publish-btn publish-btn--primary" onClick={() => { void copyText(markdown).then(ok => setNotice(ok ? '已复制全文' : '复制失败，请手动选择')) }}>复制全文</button>
                     <button type="button" className="publish-btn" onClick={() => { void copyText(copy.tags.map(tag => `#${tag}`).join(' ')).then(ok => setNotice(ok ? '已复制话题' : '复制失败')) }}>复制话题</button>

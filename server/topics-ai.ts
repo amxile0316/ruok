@@ -13,11 +13,15 @@ import {
   pickEvidence,
   suggestedTopicFormat,
   topicDuration,
+  type HookVariant,
   type Topic,
   type TopicAngle,
   type TopicInsight,
   type TopicPlatform,
 } from '../src/topics/topic-generator.ts';
+import { HOOK_FORMULAS } from '../src/topics/hook-formulas.ts';
+import { engagementPlan, type EngagementPlan } from '../src/topics/engagement.ts';
+import { REMIX_PARTS, REMIX_STRATEGIES } from '../src/topics/viral-remix.ts';
 
 const TEXT_PROTOCOLS = new Set(['chat', 'responses', 'anthropic']);
 const TOPIC_COUNT = 10;
@@ -119,10 +123,15 @@ const insightSchema = z.object({
     videoTitle: z.string().max(300).optional(),
     videoUrl: z.string().max(600).optional(),
   })).max(10).optional(),
+  titleFormulas: z.array(z.object({
+    label: z.string().max(60),
+    count: z.number(),
+    example: z.string().max(300),
+  })).max(10).optional(),
 });
 
 const platformSchema = z.enum(['xiaohongshu', 'douyin', 'shipinhao', 'bilibili']);
-const angleSchema = z.enum(['checklist', 'review', 'contrarian', 'pitfall', 'tutorial']);
+const angleSchema = z.enum(['checklist', 'review', 'contrarian', 'pitfall', 'tutorial', 'cross-niche', 'reissue']);
 
 const inputSchema = z.object({
   keyword: z.string().max(200).optional().default(''),
@@ -174,6 +183,11 @@ function promptOf(input: {
         lines.push(`  · [${video.videoId}]《${video.title}》（${video.channelTitle}，${compactViews(video.views)} 播放${multiple}，${video.bucketLabel}）`);
       }
     }
+    const formulas = insight.titleFormulas ?? [];
+    if (formulas.length) {
+      lines.push('- 对标标题句式库（用来拆解，不要逐字照抄）：');
+      for (const formula of formulas) lines.push(`  · ${formula.label} ${formula.count} 条，例：${formula.example}`);
+    }
     if (groups.length) {
       lines.push('- 评论需求分组（观众原话，可用来找痛点与选题切口）：');
       for (const group of groups.slice(0, 6)) {
@@ -211,14 +225,23 @@ function promptOf(input: {
   }
   lines.push(
     '',
-    '标题与钩子必须通过「注意力拦截」：',
+    '标题与钩子必须通过「注意力拦截」，开场按这五条心法写：',
+    ...HOOK_FORMULAS.map((formula, index) => `${index + 1}. ${formula.name}（${formula.line}）：${formula.rule}`),
     `- 标题写读者此刻的具体卡点、损失或反差（如返工、踩坑、做反），不要写「如何做好…」这类目录式知识点；用具体结果或动作代替空词，并贴合${platform.name}（${platform.note}）。`,
-    '- hook 是前 3 秒开场句：优先用痛点场景、反直觉冲突、损失预警、异常数据或信息缺口，给观众一个继续看下去的理由；不要用「大家好」「今天分享」这类寒暄。',
+    '- hook 是前 3 秒开场句：第一句直接给结论、结果或反差，不要用「大家好」「今天分享」这类寒暄，也不要在前 3 秒还没交代主题；45 字以内。',
+    '- 每条 hookVariants 再给 3–4 条同一条脚本的备选开场，各用不同心法（零铺垫 / 数字 + 痛点 / 好奇缺口），供小流量测点击；不要和 hook 重复。',
     '- 标题与 hook 不能重复，也不要编造对标数据里没有的数字、身份或结果；每条 hook 换一种说法，整批不要套同一个模板。',
     '',
+    '复刻爆款先拆四件套，再写自己的：',
+    ...REMIX_PARTS.map(part => `- ${part.name}：${part.rule}`),
+    '两条可复制的复刻打法：',
+    ...REMIX_STRATEGIES.map(strategy => `- ${strategy.name}：${strategy.rule}`),
+    '- 借的是四件套骨架，血肉必须长在自己身上：每条至少给一个具体数字、一个真实案例或一段能照做的实操，别只搬结构。',
+    '- 每条再给互动设计：gap 写清「故意不写满的两成」（一个开放分歧或待补的槽点），poll 写一个二选一提问（A / B 两个短选项，让人只敲一个字母就能回），不要写「你怎么看」这种没人打字的问题。',
+    '',
     '只返回 JSON，不要代码围栏，也不要多余说明。格式：',
-    '{"topics":[{"title":"标题","hook":"前 3 秒开场句","outline":["第一步","第二步","第三步"],"evidence":"对标依据","format":"建议内容形式"}]}',
-    `要求：正好 ${TOPIC_COUNT} 条；标题贴合${platform.name}（${platform.note}），标题之间不要重复；hook 用一句口语化的前 3 秒钩子，与标题互补不重复；outline 写 3–4 条能照做的步骤，并与 hook 给的理由形成闭环；format 写一句具体内容形式建议（如清单图文、口播、实测对比、教程演示），与平台和角度匹配。`,
+    '{"topics":[{"title":"标题","hook":"前 3 秒开场句","hookVariants":["备选开场 1","备选开场 2","备选开场 3"],"gap":"故意留白的讨论缺口","poll":"二选一提问：A … 还是 B …？","outline":["第一步","第二步","第三步"],"evidence":"对标依据","format":"建议内容形式"}]}',
+    `要求：正好 ${TOPIC_COUNT} 条；标题贴合${platform.name}（${platform.note}），标题之间不要重复；hook 用一句口语化的前 3 秒钩子，与标题互补不重复；hookVariants 给 3–4 条不同说法的备选开场；gap 一句话写清哪里故意不写满；poll 一句话给出 A / B 二选一；outline 写 3–4 条能照做的步骤，并与 hook 给的理由形成闭环；format 写一句具体内容形式建议（如清单图文、口播、实测对比、教程演示），与平台和角度匹配。`,
   );
   return lines.join('\n');
 }
@@ -226,6 +249,9 @@ function promptOf(input: {
 const itemSchema = z.object({
   title: z.string(),
   hook: z.string().nullish(),
+  hookVariants: z.union([z.array(z.string()), z.string()]).nullish(),
+  gap: z.string().nullish(),
+  poll: z.string().nullish(),
   outline: z.union([z.array(z.string()), z.string()]).nullish(),
   evidence: z.string().nullish(),
   format: z.string().nullish(),
@@ -270,6 +296,19 @@ export function topicsFromModelText(
     seen.add(title);
     const index = topics.length;
     const hook = clean(item.hook ?? '', 200) || '先说结论，再用三步把过程讲清。';
+    // 开头赛马：模型给的备选开场去重、去掉与主钩子重复的，最多留 5 条。
+    const variantSource = Array.isArray(item.hookVariants)
+      ? item.hookVariants
+      : typeof item.hookVariants === 'string'
+        ? item.hookVariants.split(/\r?\n/)
+        : [];
+    const hookVariants: HookVariant[] = [];
+    for (const line of variantSource) {
+      const text = clean(line, 200);
+      if (!text || text === hook || hookVariants.some(variant => variant.text === text)) continue;
+      hookVariants.push({ text });
+      if (hookVariants.length >= 5) break;
+    }
     const outlineSource = Array.isArray(item.outline)
       ? item.outline
       : typeof item.outline === 'string'
@@ -286,15 +325,27 @@ export function topicsFromModelText(
     }
     const evidence = rawEvidence || fallback.text;
     const format = clean(item.format ?? '', 80) || suggestedTopicFormat(input.platform, input.angle);
+    // 互动设计：模型给的讨论缺口与二选一优先，其余按同一套规则文案补齐。
+    const plan = engagementPlan({ keyword: keyword || '这个主题', angle: input.angle });
+    const modelPoll = clean(item.poll ?? '', 120);
+    const modelGap = clean(item.gap ?? '', 200);
+    const engagement: EngagementPlan = {
+      gap: modelGap || plan.gap,
+      poll: modelPoll || plan.poll,
+      ...(modelPoll ? {} : { options: plan.options }),
+      seedComment: plan.seedComment,
+    };
     topics.push({
       id: `ai-${seed}-${index}-${input.platform}-${input.angle}`,
       title,
       hook,
+      ...(hookVariants.length ? { hookVariants } : {}),
       outline: outline.length ? outline : [`开场：把「${title}」的结论亮出来`, '主体：拆成三条并列讲清', '结尾：给一个收藏或评论的理由'],
       angle: input.angle,
       platform: input.platform,
       duration: topicDuration(input.platform),
       format,
+      engagement,
       ...(evidence ? { evidence } : {}),
       ...(url ? { evidenceUrl: url } : {}),
     });

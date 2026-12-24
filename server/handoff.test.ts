@@ -19,6 +19,17 @@ test('选题篮里只有标题和钩子也能带进写稿',()=>{
   assert.equal(topicSource({title:'空大纲',hook:'钩子',outline:[]}),'空大纲\n\n钩子');
 });
 
+test('互动设计写进复制脚本：讨论缺口与二选一都带上',()=>{
+  assert.equal(
+    topicSource({title:'标题',hook:'钩子',engagement:{gap:'留一句没跑通的地方',poll:'先写稿还是先录？回 A / B'}}),
+    '标题\n\n钩子\n\n互动设计：\n讨论缺口：留一句没跑通的地方\n二选一：先写稿还是先录？回 A / B',
+  );
+  assert.equal(
+    topicSource({title:'标题',hook:'钩子',engagement:{gap:'缺口',poll:'A / B',seedComment:'置顶用这条'}}),
+    '标题\n\n钩子\n\n互动设计：\n讨论缺口：缺口\n二选一：A / B\n\n置顶评论：置顶用这条',
+  );
+});
+
 test('文案发布到运营分析：平台转中文名，空字段不写入',()=>{
   assert.deepEqual(analyticsHandoffFromCopy({title:'标题',platform:'xiaohongshu'}),{title:'标题',platform:'小红书'});
   assert.deepEqual(analyticsHandoffFromCopy({title:'标题',platform:'bilibili',hook:'钩子'}),{title:'标题',platform:'B 站',hook:'钩子'});

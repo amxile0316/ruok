@@ -317,6 +317,17 @@ html[data-ui-theme=umbra] .publish-page {
 .publish-review__undo { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 12px; color: var(--ruok-muted); }
 .publish-review__undo .publish-btn { height: 26px; padding: 0 10px; font-size: 11.5px; }
 
+/* 三成独家干货与发布后首小时：评论权重高于点赞（2026-12-24） */
+.publish-firsthour { margin-top: 18px; padding: 14px 16px; border: 1px solid var(--ruok-line-2); border-radius: 10px; background: var(--pub-field); }
+.publish-firsthour__head { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ruok-ink-2); }
+.publish-firsthour__head span { padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--ruok-accent-soft); color: var(--ruok-accent-text); }
+.publish-firsthour__head span[data-state='todo'] { background: transparent; border: 1px dashed var(--ruok-line-2); color: var(--ruok-muted); }
+.publish-firsthour__hint { margin: 6px 0 0; font-size: 12px; line-height: 1.6; color: var(--ruok-muted); }
+.publish-firsthour__subhead { margin: 12px 0 6px; font-size: 12px; color: var(--ruok-ink-2); }
+.publish-firsthour ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.publish-firsthour li { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.6; color: var(--ruok-muted); }
+.publish-firsthour li em { flex: none; font-style: normal; padding: 0 6px; border-radius: 999px; font-size: 10.5px; line-height: 1.7; background: var(--ruok-accent-soft); color: var(--ruok-accent-text); }
+
 /* 四级传播体检：拦截 → 承接 → 扩散 → 适配，本机规则实时评估，短板可直接交给模型定向改写。 */
 .publish-propagation {
   margin-top: 18px;
