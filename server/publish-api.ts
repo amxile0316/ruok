@@ -424,7 +424,8 @@ export async function handlePublishApi(req: IncomingMessage, res: ServerResponse
 
     try {
       const agent = await resolveAgent('publishCopy');
-      const result = await runAgent(agent, ['--output-schema', schemaFile, '--output-last-message', output, prompt], { timeout: 180_000, env: process.env });
+      // Modified by the RUOK fork on 2026-12-24: runAgent 要求首参是 exec，缺了它每次生成都会被守卫拦下、静默退回本地兜底。
+      const result = await runAgent(agent, ['exec', '--output-schema', schemaFile, '--output-last-message', output, prompt], { timeout: 180_000, env: process.env });
       const raw = fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : result.stdout;
       return sendJson(res, 200, { ok: true, result: { ...parseAnswer(raw), platform, platformName: style.name } });
     } catch (agentError) {
