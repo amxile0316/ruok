@@ -1,8 +1,8 @@
 // Modified by the RUOK fork on 2026-11-17: rebrand and upstream/Pro cleanup.
-/** Eight workspace modules in three groups. The home page and the module dock read this one list, in this order. */
+/** The workspace modules in three groups. The home page and the module dock read this one list, in this order. */
 export type WorkspaceModuleGroup = 'prepare' | 'make' | 'review'
 export type WorkspaceModuleOnly = 'koubo' | 'general'
-export type WorkspaceModuleId = 'topics' | 'library' | 'reader' | 'screen' | 'studio' | 'motion' | 'styles' | 'analytics' | 'crm' | 'talk' | 'publish'
+export type WorkspaceModuleId = 'topics' | 'ideas' | 'library' | 'reader' | 'screen' | 'studio' | 'motion' | 'styles' | 'analytics' | 'crm' | 'talk' | 'publish'
 export type WorkspaceModule = {
   readonly id: WorkspaceModuleId
   readonly path: string
@@ -31,6 +31,7 @@ export const MODULE_ONLY_LABELS: Readonly<Record<WorkspaceModuleOnly, string>> =
 // Modified by the RUOK fork on 2026-11-17: removed upstream Pro-only modules and their /pro entry points.
 export const WORKSPACE_MODULES: readonly WorkspaceModule[] = [
   { id: 'topics', path: '/topics', name: '智能选题', shortName: '智能选题', description: '给一个关键词，按平台和角度生成标题、开场钩子与结构大纲。', brief: '一个关键词出一批选题', group: 'prepare' },
+  { id: 'ideas', path: '/ideas', name: '创意库', shortName: '创意库', description: '内置 100 条起号创意，按方向和能力筛选，一键转成可拍的选题。', brief: '100 条起号创意', group: 'prepare' },
   { id: 'reader', path: '/reader', name: '链接读取', shortName: '链接读取', description: '粘贴一个公开网页链接，抓取正文，排成干净的阅读视图。', brief: '粘贴链接读正文', group: 'prepare' },
   { id: 'screen', path: '/screen-motion', name: '录屏运镜工作台', shortName: '录屏运镜', description: '编辑录屏、安排镜头，制作清晰的操作演示。', brief: '剪录屏，排镜头', group: 'prepare' },
   { id: 'studio', path: '/studio', name: '剪辑台', shortName: '剪辑台', description: '通用剪辑工程都在这里。', brief: '通用剪辑和全部工程', group: 'make' },
