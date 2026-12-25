@@ -11,6 +11,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { GeneralProject } from '../../src/general/general-contract.ts';
 import { frameSize } from './brief.ts';
+import { colorTagCheck, paceChecks } from './pace.ts';
 
 const run = promisify(execFile);
 export type Verdict = { pass: boolean; summary: string; issues: { time: number | null; problem: string; fix: string }[] };
@@ -33,8 +34,8 @@ export const REVIEW_SCHEMA = {
 } as const;
 
 async function probe(ffprobe: string, file: string) {
-  const { stdout } = await run(ffprobe, ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height,r_frame_rate', '-of', 'json', file], { maxBuffer: 4 << 20 });
-  const info = JSON.parse(stdout) as { format: { duration: string }; streams: { codec_type: string; codec_name: string; width?: number; height?: number; r_frame_rate?: string }[] };
+  const { stdout } = await run(ffprobe, ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height,r_frame_rate,pix_fmt,color_space,color_transfer,color_primaries', '-of', 'json', file], { maxBuffer: 4 << 20 });
+  const info = JSON.parse(stdout) as { format: { duration: string }; streams: { codec_type: string; codec_name: string; width?: number; height?: number; r_frame_rate?: string; pix_fmt?: string; color_space?: string; color_transfer?: string; color_primaries?: string }[] };
   return { duration: Number(info.format.duration) || 0, video: info.streams.find(s => s.codec_type === 'video'), audio: info.streams.find(s => s.codec_type === 'audio') };
 }
 
@@ -74,6 +75,10 @@ export async function machineChecks(ffmpeg: string, ffprobe: string, video: stri
     const blacks = [...stderr.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map(m => `${Number(m[1]).toFixed(1)}–${Number(m[2]).toFixed(1)} 秒`);
     checks.push({ ok: blacks.length === 0, text: blacks.length ? `黑场 ${blacks.join('、')}` : '没有黑场' });
   } catch { throw new Error('黑场检查未完成，请检查媒体工具后重试，无需智能体返工'); }
+  // Added by the RUOK fork on 2026-12-25: 节奏与色彩标签机检（cinetic tempo 思路，FFmpeg 实现）。
+  const color = colorTagCheck(info.video);
+  if (color) checks.push(color);
+  if (info.duration > 0) checks.push(...await paceChecks(ffmpeg, video, info.duration));
   return checks;
 }
 
@@ -97,7 +102,7 @@ export function reviewPrompt(input: { styleId: string; styleName: string; kit: s
     '1. 文字：完整、没有错字、没有出画或被遮挡、字号够大、颜色和底色分得开；',
     input.styleId === 'free' ? '2. 要求：用户补充要求里的每一条，逐条对照画面有没有做到；' : '2. 风格和要求：用户补充要求里的每一条有没有做到；配色、材质、字体、构图是不是这个风格，而不是普通的幻灯片；',
     '3. 画面：主体够大不贴边，没有空白帧、穿帮、错位、半截元素；',
-    '4. 节奏和运镜：镜头之间有变化，不是每屏静止停好几秒；',
+    '4. 节奏和运镜：镜头之间有变化，不是每屏静止停好几秒；机检已给出静止段落和最长无变化间隔的精确秒数，issues 里优先给这些段落具体改法；',
     '5. 内容：' + (footage ? '用了用户的素材，没有编造数字或文字；' : '文案的意思都讲到了，没有编造数字；'),
     '6. 版式：各段是不是同一套构图只换了字？叠加的字和色块够不够大、有没有冲击力（像海报，而不是贴在边上的小条）？',
     '7. 机检里打 ✗ 的项。',
